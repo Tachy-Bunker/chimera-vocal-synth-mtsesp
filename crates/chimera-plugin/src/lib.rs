@@ -21,9 +21,17 @@ pub mod core;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod editor;
 pub mod http;
+pub mod mts;
+pub mod retune;
 pub mod speech;
 
 use self::core::{BREATH_MAX, Core, Event, MIN_SAMPLE_RATE, Prepared, Settings, Shared, Transport, VoiceParams};
+use self::mts::{MtsClient, MtsSysEx};
+use self::retune::{RetuneSettings, Retuner};
+
+/// The engine renders in steps this long, so a retune reaches the voice within one of them (1.5 ms
+/// at 44.1 kHz). The sound doesn't depend on the step: see `output_does_not_depend_on_the_hosts_block_size`.
+const RETUNE_STEP: usize = 64;
 
 /// The pronouncing dictionary, parsed once (off the audio thread).
 pub fn g2p() -> &'static EnglishG2P {
@@ -91,6 +99,12 @@ pub struct ChimeraParams {
     /// MIDI channels 1–15 are MPE note channels (lower zone)
     #[id = "mpe"]
     pub mpe: BoolParam,
+    /// MTS-ESP: follow a master's tuning (off: 12-TET)
+    #[id = "mts"]
+    pub mts: BoolParam,
+    /// MTS-ESP: retune while a note sounds (off: only when it starts)
+    #[id = "mts_continuous"]
+    pub mts_continuous: BoolParam,
     #[persist = "settings"]
     pub settings: RwLock<Settings>,
     /// the editor window's size (points)
@@ -119,6 +133,8 @@ impl Default for ChimeraParams {
             ring: percent("Ring", 0.0),
             restart: BoolParam::new("Restart Lyrics On Play", true),
             mpe: BoolParam::new("MPE", true),
+            mts: BoolParam::new("MTS-ESP", true),
+            mts_continuous: BoolParam::new("MTS-ESP Continuous", true),
             settings: RwLock::new(Settings::default()),
             window: RwLock::new(bridge::WINDOW_DEFAULT),
         }
@@ -146,6 +162,8 @@ impl ChimeraParams {
 
 pub struct Chimera {
     params: Arc<ChimeraParams>,
+    /// the MTS-ESP client and what it has filtered or retuned; registered for the instance's life
+    retune: Retuner<Option<MtsClient>>,
     shared: Arc<Shared>,
     /// None until active, and below [`MIN_SAMPLE_RATE`]
     core: Option<Core>,
@@ -154,12 +172,20 @@ pub struct Chimera {
 
 impl Default for Chimera {
     fn default() -> Self {
-        Self { params: Arc::new(ChimeraParams::default()), shared: Arc::new(Shared::default()), core: None, mono: Vec::new() }
+        Self { params: Arc::new(ChimeraParams::default()), retune: Retuner::new(MtsClient::register()), shared: Arc::new(Shared::default()), core: None, mono: Vec::new() }
+    }
+}
+
+/// Render `out`, retuning before each step of [`RETUNE_STEP`] samples.
+fn render_retuned(core: &mut Core, retune: &mut Retuner<Option<MtsClient>>, s: RetuneSettings, out: &mut [f32]) {
+    for part in out.chunks_mut(RETUNE_STEP) {
+        retune.update(core, s);
+        core.render(part);
     }
 }
 
 /// A host note event as the core sees it.
-fn core_event(ev: &NoteEvent<()>) -> Option<Event> {
+fn core_event(ev: &NoteEvent<MtsSysEx>) -> Option<Event> {
     Some(match *ev {
         NoteEvent::NoteOn { note, velocity, channel, .. } => Event::NoteOn { midi: note, velocity: (velocity * 127.0) as f64, channel },
         NoteEvent::NoteOff { note, .. } => Event::NoteOff { midi: note },
@@ -186,7 +212,7 @@ impl Plugin for Chimera {
     const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
     const SAMPLE_ACCURATE_AUTOMATION: bool = false;
 
-    type SysExMessage = ();
+    type SysExMessage = MtsSysEx;
     type BackgroundTask = ();
 
     fn params(&self) -> Arc<dyn Params> {
@@ -216,6 +242,7 @@ impl Plugin for Chimera {
     }
 
     fn reset(&mut self) {
+        self.retune.reset();
         if let Some(core) = self.core.as_mut() {
             core.reset();
         }
@@ -233,6 +260,8 @@ impl Plugin for Chimera {
             return ProcessStatus::KeepAlive;
         };
         let mono = &mut self.mono[..n];
+        let retune = &mut self.retune;
+        let s = RetuneSettings { enabled: params.mts.value(), mpe: params.mpe.value(), continuous: params.mts_continuous.value() };
 
         let ok = catch_unwind(AssertUnwindSafe(|| {
             let t = context.transport();
@@ -246,15 +275,19 @@ impl Plugin for Chimera {
             while let Some(ev) = context.next_event() {
                 let t = (ev.timing() as usize).min(n);
                 if t > at {
-                    core.render(&mut mono[at..t]);
+                    render_retuned(core, retune, s, &mut mono[at..t]);
                     at = t;
                 }
-                if let Some(e) = core_event(&ev) {
-                    core.event(e);
+                if let NoteEvent::MidiSysEx { message, .. } = &ev {
+                    retune.sysex(message.bytes());
+                } else if let Some(e) = core_event(&ev) {
+                    if retune.accept(&e, s) {
+                        core.event(e);
+                    }
                 }
             }
             if at < n {
-                core.render(&mut mono[at..n]);
+                render_retuned(core, retune, s, &mut mono[at..n]);
             }
             core.end_block(n, &shared);
         }));

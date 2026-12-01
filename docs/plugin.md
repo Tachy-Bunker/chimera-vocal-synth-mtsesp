@@ -216,6 +216,13 @@ the next note's start. Note timing isn't affected.
 Not handled: the same pitch held on two channels is one key (the first note-off ends it), RPN 0 and
 6 (the note bend range is fixed at 48), the upper zone, CLAP note expressions.
 
+**MTS-ESP** (host parameters `MTS-ESP` and `MTS-ESP Continuous`, both on by default): with a master
+running (ODDSound's MTS-ESP Mini, say), the host's notes and the page's keys follow its tuning, and
+a note the master leaves unmapped sounds nothing. Continuous retunes while a note sounds; off, only at
+its start. MIDI Tuning Standard SysEx from the host sets the tuning when no master is running. The
+retune goes through the bend, so the sound is unchanged with no master. Design and status:
+[mts-esp.md](mts-esp.md).
+
 ## State
 
 Host parameters (automatable): output gain, vibrato depth and rate, breath, pressed, bright,

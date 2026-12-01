@@ -588,6 +588,8 @@ pub struct Core {
     labels: [u8; TELE_LABELS],
     /// presses so far (see [`Shared::note_serial`])
     presses: u32,
+    /// the MTS-ESP retune of the pitch that's sounding, as a frequency ratio (1: none)
+    retune: f64,
     /// each line's gestures, and the generation of those plans
     speech: Vec<Vec<Gesture>>,
     speech_generation: u32,
@@ -679,6 +681,7 @@ impl Core {
             block,
             labels: [0; TELE_LABELS],
             presses: 0,
+            retune: 1.0,
             speech_cursor: settings.speech.start_line.min(prepared.speech.len().saturating_sub(1)),
             speech_start: settings.speech.start_line.min(prepared.speech.len().saturating_sub(1)),
             speech: gestures_of(&prepared.speech),
@@ -772,7 +775,7 @@ impl Core {
         let wheel = if mpe { self.bend[0] } else { self.last_bend };
         let ch = self.expr_channel as usize;
         let note = if mpe && ch != 0 { pow(2.0, (self.bend[ch] as f64 - 0.5) * 2.0 * MPE_BEND_RANGE / 12.0) } else { 1.0 };
-        self.engine.set_bend(self.key_bend * pow(2.0, (wheel as f64 - 0.5) * 2.0 * BEND_RANGE / 12.0) * note);
+        self.engine.set_bend(self.key_bend * pow(2.0, (wheel as f64 - 0.5) * 2.0 * BEND_RANGE / 12.0) * note * self.retune);
     }
 
     /// The lung pressure and brightness, with the sounding note's pressure and slide on the dials.
@@ -1228,6 +1231,41 @@ impl Core {
             self.apply_params();
         }
         self.follow_transport(transport, shared);
+    }
+
+    /// The MTS-ESP retune of the pitch that's sounding, as a frequency ratio (1: none). It joins
+    /// the bend, so the voice glides to a new one as it does to a bend.
+    pub fn set_retune(&mut self, ratio: f64) {
+        if ratio != self.retune {
+            self.retune = ratio;
+            self.update_bend();
+        }
+    }
+
+    /// The key whose pitch is sounding, for MTS-ESP: its MIDI note number and its channel. A
+    /// Beatbox hum sounds the pitch of its host key less [`HUM_DOWN`]. The channel is `None` for a
+    /// key from the page, which has none.
+    pub fn pitch_key(&self) -> Option<(u8, Option<u8>)> {
+        let channel = |m: u8| (self.ui_keys & (1u128 << m) == 0).then(|| self.note_channel[m as usize]);
+        match self.mode {
+            Mode::Sing => self.singer.sounding_note().map(|m| (m, channel(m))),
+            Mode::Play => self.play_keys.last().map(|&m| (m, channel(m))),
+            Mode::Speak => self.last_on.map(|m| (m, channel(m))),
+            Mode::Beatbox => self.hums.last().map(|h| match h.owner {
+                Owner::Host => ((h.pitch as u8) & 127, channel(h.midi)),
+                Owner::Ui => ((h.pitch as u8) & 127, None),
+            }),
+        }
+    }
+
+    /// The retune now set (1: none).
+    pub fn retune(&self) -> f64 {
+        self.retune
+    }
+
+    /// Presses so far: a repeat of a held key counts as a new note.
+    pub fn presses(&self) -> u32 {
+        self.presses
     }
 
     /// A host event. Render up to its sample first.
