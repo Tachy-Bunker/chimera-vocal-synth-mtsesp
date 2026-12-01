@@ -243,6 +243,7 @@ dependencies = [
 name = "chimera-plugin"
 version = "0.2.1"
 dependencies = [
+ "cc",
  "chimera",
  "clap-wrapper",
  "flate2",

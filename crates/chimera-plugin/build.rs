@@ -33,6 +33,15 @@ fn mime(path: &str) -> &'static str {
 }
 
 fn main() {
+    // the MTS-ESP client (vendor/mts-esp, 0BSD): the C++ that src/mts.rs calls. It loads libMTS at
+    // runtime, so nothing links against it.
+    println!("cargo:rerun-if-changed=vendor/mts-esp");
+    cc::Build::new()
+        .cpp(true)
+        .file("vendor/mts-esp/libMTSClient.cpp")
+        .include("vendor/mts-esp")
+        .warnings(false)
+        .compile("mts_esp_client");
     let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist");
     println!("cargo:rerun-if-changed={}", dist.display());
     println!("cargo:rerun-if-changed=build.rs");
