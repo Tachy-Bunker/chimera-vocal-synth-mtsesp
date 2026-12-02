@@ -59,7 +59,13 @@ pub fn rebuild(params: &ChimeraParams, shared: &Shared, voice: VoiceParams, fs: 
     // below this the airway goes unstable: stay silent rather than refusing to activate, which
     // some hosts' plugin scans treat as an error
     let choir = (fs >= MIN_SAMPLE_RATE).then(|| {
-        let cores = (0..MAX_VOICES).map(|_| Core::new(fs, &settings, &prepared, voice, shared)).collect();
+        let cores = (0..MAX_VOICES)
+            .map(|_| {
+                let mut c = Core::new(fs, &settings, &prepared, voice, shared);
+                c.set_fx(cfg!(feature = "fx"));
+                c
+            })
+            .collect();
         Choir::new(cores, fs)
     });
     shared.adopt(prepared);
@@ -68,7 +74,8 @@ pub fn rebuild(params: &ChimeraParams, shared: &Shared, voice: VoiceParams, fs: 
 
 /// What the host has set for the voices, read at the start of each block.
 fn canon(params: &ChimeraParams) -> Canon {
-    Canon { voices: params.voices.value() as usize, positions: [params.lyric_pos_1.value(), params.lyric_pos_2.value(), params.lyric_pos_3.value(), params.lyric_pos_4.value(), params.lyric_pos_5.value(), params.lyric_pos_6.value(), params.lyric_pos_7.value(), params.lyric_pos_8.value(), params.lyric_pos_9.value(), params.lyric_pos_10.value(), params.lyric_pos_11.value(), params.lyric_pos_12.value(), params.lyric_pos_13.value(), params.lyric_pos_14.value(), params.lyric_pos_15.value(), params.lyric_pos_16.value()], restart: params.restart.value() }
+    // the FX is monophonic: one voice
+    Canon { voices: if cfg!(feature = "fx") { 1 } else { params.voices.value() as usize }, positions: [params.lyric_pos_1.value(), params.lyric_pos_2.value(), params.lyric_pos_3.value(), params.lyric_pos_4.value(), params.lyric_pos_5.value(), params.lyric_pos_6.value(), params.lyric_pos_7.value(), params.lyric_pos_8.value(), params.lyric_pos_9.value(), params.lyric_pos_10.value(), params.lyric_pos_11.value(), params.lyric_pos_12.value(), params.lyric_pos_13.value(), params.lyric_pos_14.value(), params.lyric_pos_15.value(), params.lyric_pos_16.value()], restart: params.restart.value() }
 }
 
 /// The host parameters. Their IDs are permanent once released: saved projects refer to them.
@@ -258,11 +265,13 @@ pub struct Chimera {
     /// None until active, and below [`MIN_SAMPLE_RATE`]
     choir: Option<Choir>,
     mono: Vec<f32>,
+    /// the FX's input, mixed to mono, for the tract to sing
+    input: Vec<f32>,
 }
 
 impl Default for Chimera {
     fn default() -> Self {
-        Self { params: Arc::new(ChimeraParams::default()), retune: Retuner::new(MtsClient::register()), shared: Arc::new(Shared::default()), choir: None, mono: Vec::new() }
+        Self { params: Arc::new(ChimeraParams::default()), retune: Retuner::new(MtsClient::register()), shared: Arc::new(Shared::default()), choir: None, mono: Vec::new(), input: Vec::new() }
     }
 }
 
@@ -281,16 +290,23 @@ fn core_event(ev: &NoteEvent<MtsSysEx>) -> Option<Event> {
 }
 
 impl Plugin for Chimera {
+    #[cfg(not(feature = "fx"))]
     const NAME: &'static str = "CHIMERA";
+    #[cfg(feature = "fx")]
+    const NAME: &'static str = "CHIMERA FX";
     const VENDOR: &'static str = "CHIMERA";
     const URL: &'static str = "https://github.com/jamesondh/chimera-vocal-synth";
     const EMAIL: &'static str = "";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
+    #[cfg(not(feature = "fx"))]
     const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[
         AudioIOLayout { main_input_channels: None, main_output_channels: NonZeroU32::new(2), ..AudioIOLayout::const_default() },
         AudioIOLayout { main_input_channels: None, main_output_channels: NonZeroU32::new(1), ..AudioIOLayout::const_default() },
     ];
+    // the FX takes the host's audio: stereo in, stereo out
+    #[cfg(feature = "fx")]
+    const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[AudioIOLayout { main_input_channels: NonZeroU32::new(2), main_output_channels: NonZeroU32::new(2), ..AudioIOLayout::const_default() }];
     const MIDI_INPUT: MidiConfig = MidiConfig::MidiCCs;
     const SAMPLE_ACCURATE_AUTOMATION: bool = false;
 
@@ -320,6 +336,7 @@ impl Plugin for Chimera {
             None => nih_error!("CHIMERA needs a sample rate of at least {MIN_SAMPLE_RATE} Hz; it stays silent"),
         }
         self.mono = vec![0.0; config.max_buffer_size as usize];
+        self.input = vec![0.0; config.max_buffer_size as usize];
         true
     }
 
@@ -342,6 +359,15 @@ impl Plugin for Chimera {
             return ProcessStatus::KeepAlive;
         };
         let mono = &mut self.mono[..n];
+        #[cfg(feature = "fx")]
+        {
+            // the input, mixed to mono: it drives the tract (the oscillator is off)
+            for (i, x) in self.input[..n].iter_mut().enumerate() {
+                *x = out.iter().map(|c| c[i]).sum::<f32>() / out.len() as f32;
+            }
+        }
+        #[cfg(feature = "fx")]
+        let input = &self.input[..n];
         let retune = &mut self.retune;
         let s = RetuneSettings { enabled: params.mts.value(), mpe: params.mpe.value(), continuous: params.mts_continuous.value() };
 
@@ -357,6 +383,9 @@ impl Plugin for Chimera {
             while let Some(ev) = context.next_event() {
                 let t = (ev.timing() as usize).min(n);
                 if t > at {
+                    #[cfg(feature = "fx")]
+                    choir.render_driven(&input[at..t], &mut mono[at..t], retune, s);
+                    #[cfg(not(feature = "fx"))]
                     choir.render(&mut mono[at..t], retune, s);
                     at = t;
                 }
@@ -383,6 +412,9 @@ impl Plugin for Chimera {
                 }
             }
             if at < n {
+                #[cfg(feature = "fx")]
+                choir.render_driven(&input[at..n], &mut mono[at..n], retune, s);
+                #[cfg(not(feature = "fx"))]
                 choir.render(&mut mono[at..n], retune, s);
             }
             choir.end_block(n, &shared);
@@ -410,8 +442,14 @@ impl Plugin for Chimera {
 }
 
 impl ClapPlugin for Chimera {
+    #[cfg(not(feature = "fx"))]
     const CLAP_ID: &'static str = "com.github.jamesondh.chimera";
+    #[cfg(feature = "fx")]
+    const CLAP_ID: &'static str = "com.github.jamesondh.chimera-fx";
+    #[cfg(not(feature = "fx"))]
     const CLAP_DESCRIPTION: Option<&'static str> = Some("Physical-modelling singing voice");
+    #[cfg(feature = "fx")]
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("CHIMERA's vocal tract as a filter: the input sung through it, the lyrics shaping it");
     const CLAP_MANUAL_URL: Option<&'static str> = Some(Self::URL);
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::Instrument, ClapFeature::Synthesizer, ClapFeature::Mono, ClapFeature::Stereo];

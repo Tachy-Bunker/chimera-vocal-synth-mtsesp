@@ -5,7 +5,7 @@
 
 use crate::airway::frequency::{find_peaks, transfer_function};
 use crate::anatomy::human::{HumanArtic, HumanBody};
-use crate::math::{PI, cos, exp, pow, sin, sqrt};
+use crate::math::{PI, cos, exp, log2, pow, sin, sqrt};
 use crate::voice::human_airway::HumanAirway;
 
 /// Most resonances a tract filter keeps (the first ones: the lowest formants matter most).
@@ -77,6 +77,81 @@ impl Resonator {
         self.y2 = self.y1;
         self.y1 = y;
         y
+    }
+}
+
+/// The resonance a note sets: one resonator at the note's pitch (retuned upstream), added to the
+/// sound (`x + level·r`), so its centre gets a boost. The centre glides between notes and fades in and
+/// out with the note. Nothing here allocates.
+#[derive(Clone, Debug)]
+pub struct NoteResonance {
+    fs: f64,
+    res: Resonator,
+    /// the centre (Hz), gliding toward `target` in log frequency
+    hz: f64,
+    target: f64,
+    /// the note's share of the sound, 0 (none) to 1
+    level: f64,
+    /// 1 while a note is held
+    gate: f64,
+    q: f64,
+    glide: f64,
+    fade: f64,
+    started: bool,
+}
+
+impl NoteResonance {
+    /// The render step (samples): the centre and level move once per step.
+    pub const STEP: usize = 64;
+
+    pub fn new(fs: f64) -> NoteResonance {
+        let mut n = NoteResonance { fs, res: Resonator::default(), hz: 440.0, target: 440.0, level: 0.0, gate: 0.0, q: 10.0, glide: 0.0, fade: 0.0, started: false };
+        n.set_glide(0.05);
+        n.set_fade(0.01);
+        n
+    }
+
+    /// centre ÷ bandwidth (higher is narrower)
+    pub fn set_q(&mut self, q: f64) {
+        self.q = q.max(0.5);
+    }
+
+    /// seconds for a glide between notes
+    pub fn set_glide(&mut self, seconds: f64) {
+        self.glide = 1.0 - exp(-(Self::STEP as f64) / (self.fs * seconds.max(1e-4)));
+    }
+
+    /// seconds for the resonance to come in and out
+    pub fn set_fade(&mut self, seconds: f64) {
+        self.fade = 1.0 - exp(-(Self::STEP as f64) / (self.fs * seconds.max(1e-4)));
+    }
+
+    /// A note sounds at `hz` (retuned already). The first jumps to its pitch; later ones glide.
+    pub fn set_target(&mut self, hz: f64) {
+        self.target = hz.clamp(20.0, self.fs * 0.45);
+        if !self.started {
+            self.hz = self.target;
+            self.started = true;
+        }
+    }
+
+    /// Whether a note is sounding (the resonance is in) or not (it fades out).
+    pub fn set_gate(&mut self, on: bool) {
+        self.gate = if on { 1.0 } else { 0.0 };
+    }
+
+    /// Add the resonance to `samples` in place, a step at a time.
+    pub fn process(&mut self, samples: &mut [f32]) {
+        for block in samples.chunks_mut(Self::STEP) {
+            let (lh, lt) = (log2(self.hz), log2(self.target));
+            self.hz = pow(2.0, lh + (lt - lh) * self.glide);
+            self.level += (self.gate - self.level) * self.fade;
+            self.res.set(self.fs, self.hz, self.hz / self.q);
+            for x in block.iter_mut() {
+                let r = self.res.tick(*x as f64);
+                *x = (*x as f64 + self.level * r) as f32;
+            }
+        }
     }
 }
 

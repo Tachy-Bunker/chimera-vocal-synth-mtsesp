@@ -302,6 +302,19 @@ impl Choir {
         self.cores[0].end_block(samples, shared);
     }
 
+    /// The FX: the first voice alone, driven by `input` (one sample per output sample), with the
+    /// retune as in [`Choir::render`]. The FX is monophonic, so the voices in use stay at one.
+    pub fn render_driven<T: Tuning>(&mut self, input: &[f32], out: &mut [f32], retune: &mut Retuner<T>, s: RetuneSettings) {
+        let mut off = 0;
+        for part in out.chunks_mut(STEP) {
+            let len = part.len();
+            retune.update(&mut self.cores[0], 0, s);
+            self.cores[0].render_driven(&input[off..off + len], part);
+            off += len;
+            self.clock += len as u64;
+        }
+    }
+
     /// The first voice alone, for code that drives one [`Core`] directly (the tests).
     pub fn into_primary(self) -> Core {
         self.cores.into_iter().next().expect("a choir has cores")

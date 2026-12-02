@@ -258,6 +258,29 @@ impl Engine {
         }
     }
 
+    /// The FX's drive: the input's gain into the airway, and the glottis's open area (see
+    /// [`HumanVoice::render_driven`]).
+    pub fn set_driven(&mut self, gain: f64, area: f64) {
+        self.voice.ext_gain = gain;
+        self.voice.fx_area = area;
+    }
+
+    /// Render with `input` driving the airway in place of the glottal source (the FX; see
+    /// [`HumanVoice::render_driven`]). `input` and `out` are the same length.
+    pub fn render_driven(&mut self, input: &[f32], out: &mut [f32]) {
+        let mut i = 0;
+        while i < out.len() {
+            let phase = (self.pos % SUB_BLOCK as u64) as usize;
+            if phase == 0 {
+                self.sub_block_start();
+            }
+            let n = (SUB_BLOCK - phase).min(out.len() - i);
+            self.voice.render_driven(&input[i..i + n], &mut out[i..i + n]);
+            i += n;
+            self.pos += n as u64;
+        }
+    }
+
     /// Per-sub-block bookkeeping: the sequencer schedules the hits within its horizon.
     fn sub_block_start(&mut self) {
         if self.creature.is_some() {

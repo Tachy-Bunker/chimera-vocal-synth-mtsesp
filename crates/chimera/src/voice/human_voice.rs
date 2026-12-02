@@ -223,6 +223,11 @@ pub struct HumanVoice {
     lung_flow: f64,
     f0: f64,
     pub output_gain: f64,
+    /// the FX: the input drives the airway (see `render_driven`): the pressure below the glottis is
+    /// `ext_p · ext_gain`, and the glottis is held open at `fx_area`
+    pub ext_gain: f64,
+    pub fx_area: f64,
+    ext_p: f64,
     dc_x: f64,
     dc_y: f64,
     dc_coef: f64,
@@ -297,6 +302,9 @@ impl HumanVoice {
             lung_flow: 0.0,
             f0: DEFAULT_SOURCE.f0,
             output_gain: 5.5e-7,
+            ext_gain: 1.0,
+            fx_area: 0.1,
+            ext_p: 0.0,
             dc_x: 0.0,
             dc_y: 0.0,
             dc_coef: exp((-2.0 * PI * 25.0) / fs_out),
@@ -430,6 +438,17 @@ impl HumanVoice {
 
     /// Render `out.len()` output samples.
     pub fn render(&mut self, out: &mut [f32]) {
+        self.run(out, None)
+    }
+
+    /// Render with `input` (one sample per output sample) driving the airway in place of the glottal
+    /// source: the FX. The articulators still follow the gestures, so the tract's shape still follows
+    /// the words.
+    pub fn render_driven(&mut self, input: &[f32], out: &mut [f32]) {
+        self.run(out, Some(input));
+    }
+
+    fn run(&mut self, out: &mut [f32], input: Option<&[f32]>) {
         let m = self.m;
         let lungs = self.airway.lungs;
         let (lung_port, lung_excess, lung_coef) = (self.airway.lung_port, self.airway.lung_port_excess, self.airway.lung_port_coef);
@@ -440,7 +459,10 @@ impl HumanVoice {
         let n_or = self.airway.n_or;
         let ph_first = self.airway.pharynx.first_node();
         let or_first = self.airway.oral.first_node();
-        for o in out.iter_mut() {
+        for (k, o) in out.iter_mut().enumerate() {
+            if let Some(x) = input {
+                self.ext_p = x[k] as f64;
+            }
             for _ in 0..m {
                 if self.ctrl_counter <= 0 {
                     self.control();
@@ -451,8 +473,14 @@ impl HumanVoice {
                 // the port's resistance is for sound: below its corner the lungs give back what it
                 // takes beyond the lower airways' own, a passive R_dc + R·s/(s + ωc)
                 self.lung_flow += lung_coef * (net.u[lung_port] - self.lung_flow);
-                net.set_fixed_pressure(lungs, self.p_lung_now + lung_excess * self.lung_flow);
-                let a = self.glottis.next(net.p[sub_node] - net.p[supra]);
+                let lung_p = if input.is_some() { 0.0 } else { self.p_lung_now + lung_excess * self.lung_flow };
+                net.set_fixed_pressure(lungs, lung_p);
+                let a = if input.is_some() {
+                    net.set_fixed_pressure(sub_node, self.ext_p * self.ext_gain);
+                    self.fx_area
+                } else {
+                    self.glottis.next(net.p[sub_node] - net.p[supra])
+                };
                 net.set_port_area(gp, a);
                 let y = net.step();
                 if self.dec.push(y) {

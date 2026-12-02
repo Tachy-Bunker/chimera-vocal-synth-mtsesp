@@ -9,6 +9,10 @@ publish = false
 [lib]
 crate-type = ["cdylib", "lib"]
 
+[features]
+# CHIMERA FX: the same plugin with the oscillator off, and the input sung through the tract
+fx = []
+
 [dependencies]
 chimera = { path = "../chimera" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683", default-features = false }

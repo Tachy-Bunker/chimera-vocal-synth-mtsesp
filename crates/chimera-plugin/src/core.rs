@@ -12,6 +12,7 @@ use chimera::anatomy::human::{ArticKey, ArticPatch, BodyMix};
 use chimera::control::score::{Gesture, Label};
 use chimera::control::singer::{Singer, syllables_from};
 use chimera::engine::{Engine, SUB_BLOCK};
+use chimera::fx::NoteResonance;
 use chimera::math::{exp, midi_to_hz, pow};
 use chimera::phonetics::Syllable;
 use chimera::phonetics::beatbox::{BEAT_PRESETS, BeatStep, parse_beat};
@@ -28,6 +29,9 @@ use crate::speech::{SpeechSettings, SpokenLine, plan_lines};
 pub const MIN_SAMPLE_RATE: f64 = 32000.0;
 /// Voices: one [`Core`] each. The host's `Voices` parameter picks how many sing (see docs/polyphony.md).
 pub const MAX_VOICES: usize = 8;
+/// The FX's input gain into the airway, and its open glottal area (see `Core::set_fx`).
+pub const FX_GAIN: f64 = 1000.0;
+pub const FX_AREA: f64 = 0.2;
 /// MIDI channels, and so the lyric position parameters.
 pub const CHANNELS: usize = 16;
 pub const DEFAULT_LYRICS: &str = "Hello there, I am a voice made of air.";
@@ -620,6 +624,9 @@ pub struct Core {
     labels: [u8; TELE_LABELS],
     /// presses so far (see [`Shared::note_serial`])
     presses: u32,
+    /// the FX: the input drives the airway, and the note's resonance is added (see `render_driven`)
+    fx: bool,
+    note_res: NoteResonance,
     /// which shared slot this core takes; slot 0 also reports telemetry
     slot: usize,
     /// the MTS-ESP retune of the pitch that's sounding, as a frequency ratio (1: none)
@@ -715,6 +722,8 @@ impl Core {
             block,
             labels: [0; TELE_LABELS],
             presses: 0,
+            fx: false,
+            note_res: NoteResonance::new(sample_rate),
             slot: 0,
             retune: 1.0,
             speech_cursor: settings.speech.start_line.min(prepared.speech.len().saturating_sub(1)),
@@ -1386,6 +1395,31 @@ impl Core {
                 }
             }
         }
+    }
+
+    /// The FX: the input sound drives the airway (the oscillator is off), and the sounding note's
+    /// resonance is added. The note's centre is its pitch, as the retuner sets it.
+    pub fn set_fx(&mut self, on: bool) {
+        self.fx = on;
+        // the input's gain into the airway, and the open glottis, found by drive_check: these give
+        // about −20 dBFS for a full-scale input, and the limiter engages well above
+        if on {
+            self.engine.set_driven(FX_GAIN, FX_AREA);
+        } else {
+            self.engine.set_driven(1.0, 0.1);
+        }
+    }
+
+    pub fn render_driven(&mut self, input: &[f32], out: &mut [f32]) {
+        self.engine.render_driven(input, out);
+        match self.pitch_key() {
+            Some((midi, _)) => {
+                self.note_res.set_target(midi_to_hz(midi as f64) * self.retune);
+                self.note_res.set_gate(true);
+            }
+            None => self.note_res.set_gate(false),
+        }
+        self.note_res.process(out);
     }
 
     pub fn render(&mut self, out: &mut [f32]) {
