@@ -50,6 +50,8 @@ interface SingState {
   vibrato: number;
   /** voices in use (the host's Voices): with more than one, a chord sings one syllable */
   voices: number;
+  /** the FX build (one voice, no Voices control) */
+  fx: boolean;
   /** each MIDI channel's next syllable, or null when the channel isn't in use (polyphony) */
   channelPositions: (number | null)[];
   /** the tune Sing sings the words to (a TUNES id) */
@@ -107,6 +109,7 @@ export const useSing = create<SingState>((set, get) => ({
   cursor: 0,
   vibrato: 35,
   voices: 1,
+  fx: false,
   channelPositions: [],
   tune: atLoad.tune,
   tempo: atLoad.tempo,

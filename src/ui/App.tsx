@@ -129,6 +129,7 @@ function ViewToggles() {
 
 /** The body, in the head's header: three presets and the triangle between them. */
 function BodyControl() {
+  const fx = useSing((s) => s.fx);
   const body = useStore((s) => s.body);
   const setBody = useStore((s) => s.setBody);
   return (
@@ -145,7 +146,7 @@ function BodyControl() {
       />
       <div className="body-row">
         <BodyPad />
-        {inPlugin && <VoicesKnob />}
+        {inPlugin && !fx && <VoicesKnob />}
       </div>
     </div>
   );

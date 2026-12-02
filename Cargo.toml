@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/chimera", "crates/chimera-wasm", "crates/chimera-cli", "crates/chimera-plugin", "crates/chimera-fx", "crates/mts-esp"]
+members = ["crates/chimera", "crates/chimera-wasm", "crates/chimera-cli", "crates/chimera-plugin", "crates/mts-esp"]
 
 [workspace.package]
 version = "0.2.1"

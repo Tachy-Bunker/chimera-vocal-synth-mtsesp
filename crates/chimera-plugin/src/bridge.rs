@@ -255,6 +255,8 @@ impl Bridge {
             "speech": self.speech_lines(),
             "speechCursor": s.speech_cursor.load(Ordering::Relaxed),
             "sampleRate": s.sample_rate(),
+            // the FX build: one voice, and no Voices control
+            "fx": cfg!(feature = "fx"),
         }))
     }
 

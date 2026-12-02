@@ -445,7 +445,8 @@ impl ClapPlugin for Chimera {
     #[cfg(not(feature = "fx"))]
     const CLAP_ID: &'static str = "com.github.jamesondh.chimera";
     #[cfg(feature = "fx")]
-    const CLAP_ID: &'static str = "com.github.jamesondh.chimera-fx";
+    // not the static filter's ID (chimera-fx, removed): hosts cache descriptors by ID
+    const CLAP_ID: &'static str = "com.github.jamesondh.chimera-tract";
     #[cfg(not(feature = "fx"))]
     const CLAP_DESCRIPTION: Option<&'static str> = Some("Physical-modelling singing voice");
     #[cfg(feature = "fx")]
