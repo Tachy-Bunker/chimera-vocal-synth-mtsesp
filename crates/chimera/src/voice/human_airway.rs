@@ -14,6 +14,20 @@ use crate::physics::{C_SOUND, CM_H2O, RHO, WALL_NASAL, WALL_SOFT, WALL_TRACHEA};
 /// and 1.0 is that, with no fitted factor. The real speakers' /s/ and /ʃ/ (TSP) start to fall at 0.8-1.0
 /// of this model's v/D (hill-climb log, experiments 21, 30 and 32).
 const TEETH_STROUHAL: f64 = 1.0;
+
+/// A calibration of the airway at its simulation rate. `length` scales the tubes' lengths (1: the
+/// physical model, and the reference). The 1× airway at 48 kHz is fitted to the 2× reference with it
+/// (examples/calibrate_os1.rs); the default changes nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AirwayTuning {
+    pub length: f64,
+}
+
+impl Default for AirwayTuning {
+    fn default() -> Self {
+        AirwayTuning { length: 1.0 }
+    }
+}
 /// Lower-airway resistance, male (cmH₂O per L/s): what air flowing out of the lungs loses below the
 /// modelled trachea. Plethysmography gives 1.3-1.5 from the mouth to the alveoli (DuBois 1956, Fisher
 /// 1968), 1.40 in eight young men (Juntendo 1980); about 1/3-1/2 of it is above the mid-trachea (Ferris
@@ -108,21 +122,27 @@ pub struct HumanAirway {
 impl HumanAirway {
     /// `fs`: internal sample rate (Hz).
     pub fn new(fs: f64, body: HumanBody) -> Self {
+        Self::new_tuned(fs, body, AirwayTuning::default())
+    }
+
+    /// The airway with a calibration (see [`AirwayTuning`]).
+    pub fn new_tuned(fs: f64, body: HumanBody, tuning: AirwayTuning) -> Self {
         let k = body.scale;
+        let ls = tuning.length;
         let tract = HumanVocalTract::new(body);
         let mut net = AirwayNetwork::new(fs);
         let dx_min = (C_SOUND / fs) / 0.93;
         // node counts from the shortest expected lengths (larynx raised, lips retracted)
-        let ph_min_len = 8.7 * k * (0.55 + 0.45 * body.pharynx) - 1.6 * k;
-        let or_min_len = 8.3 * k - 1.0 * k;
+        let ph_min_len = (8.7 * k * (0.55 + 0.45 * body.pharynx) - 1.6 * k) * ls;
+        let or_min_len = (8.3 * k - 1.0 * k) * ls;
         let n_ph = (8.0f64).max((ph_min_len / dx_min).floor()) as usize;
         let n_or = (8.0f64).max((or_min_len / dx_min).floor()) as usize;
 
-        let tr_len = 12.0 * k;
+        let tr_len = 12.0 * k * ls;
         let trachea = net.add_tube(TubeSpec::new("trachea", js_max(6.0, (tr_len / js_max(dx_min, 0.9 * k)).floor()) as usize, tr_len, Area::Uniform(2.5 * k * k)).wall(Some(WALL_TRACHEA)));
-        let pharynx = net.add_tube(TubeSpec::new("pharynx", n_ph, 8.8 * k, Area::Uniform(3.0 * k * k)).wall(Some(WALL_SOFT)).radiating(0.25).perimeter(1.25));
-        let oral = net.add_tube(TubeSpec::new("oral", n_or, 8.3 * k, Area::Uniform(3.0 * k * k)).wall(Some(WALL_SOFT)).radiating(0.25).perimeter(1.5));
-        let na_len = 11.4 * k;
+        let pharynx = net.add_tube(TubeSpec::new("pharynx", n_ph, 8.8 * k * ls, Area::Uniform(3.0 * k * k)).wall(Some(WALL_SOFT)).radiating(0.25).perimeter(1.25));
+        let oral = net.add_tube(TubeSpec::new("oral", n_or, 8.3 * k * ls, Area::Uniform(3.0 * k * k)).wall(Some(WALL_SOFT)).radiating(0.25).perimeter(1.5));
+        let na_len = 11.4 * k * ls;
         let n_na = js_max(8.0, (na_len / js_max(dx_min, 0.5 * k)).floor()) as usize;
         let na_areas: Vec<f64> = (0..n_na)
             .map(|i| {
@@ -143,7 +163,7 @@ impl HumanAirway {
         // three sections where they fit the time step: a child's 1.5 cm fossa in a 64 kHz airway
         // (a 16 or 32 kHz device) had 0.49 cm sections, Courant number 1.09, and the voice rang 3x loud
         let n_fo = js_max(1.0, js_min(3.0, (2.0 * k / dx_min).floor())) as usize;
-        let fossa = net.add_tube(TubeSpec::new("piriform", n_fo, 2.0 * k, Area::Uniform(0.9 * k * k)).wall(Some(WALL_SOFT)).perimeter(1.3));
+        let fossa = net.add_tube(TubeSpec::new("piriform", n_fo, 2.0 * k * ls, Area::Uniform(0.9 * k * k)).wall(Some(WALL_SOFT)).perimeter(1.3));
 
         let lungs = net.add_pressure_node("lungs");
         let tr_a = 2.5 * k * k;
