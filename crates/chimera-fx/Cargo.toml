@@ -13,3 +13,5 @@ crate-type = ["cdylib", "lib"]
 chimera = { path = "../chimera" }
 mts-esp = { path = "../mts-esp" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683", default-features = false }
+# adds VST3 to the same DLL (as chimera-plugin does); VST2 isn't built
+clap-wrapper = "=0.3.1"

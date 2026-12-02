@@ -285,3 +285,5 @@ impl ClapPlugin for ChimeraFx {
 }
 
 nih_export_clap!(ChimeraFx);
+// VST3 from the same DLL, through clap-wrapper (no VST2: the SDK isn't used)
+clap_wrapper::export_vst3!();
