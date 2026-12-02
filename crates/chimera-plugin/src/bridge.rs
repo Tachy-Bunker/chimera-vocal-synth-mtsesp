@@ -458,8 +458,8 @@ impl Bridge {
                 }
                 shared.edit(|p| p.speech_cursor = Some(index));
             }
-            Command::Speak => shared.edit(|p| p.speak_next = true),
-            Command::StopSpeech => shared.edit(|p| p.stop_speech = true),
+            Command::Speak => shared.edit_primary(|p| p.speak_next = true),
+            Command::StopSpeech => shared.edit_primary(|p| p.stop_speech = true),
             Command::Beat { steps, preset, bpm, swing, playing } => {
                 let steps = steps.map(|mut st| {
                     st.truncate(BeatPlayer::MAX_STEPS);

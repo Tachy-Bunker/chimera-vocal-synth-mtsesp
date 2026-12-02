@@ -13,6 +13,9 @@ use chimera_plugin::bridge::{Bridge, GripAction, ParamHost};
 use chimera_plugin::http::{IPC_SHIM, answer};
 use chimera_plugin::core::{Event, Settings, Shared, Transport, VoiceParams};
 use chimera_plugin::rebuild;
+use chimera_plugin::choir::Canon;
+use chimera_plugin::mts::MtsClient;
+use chimera_plugin::retune::{RetuneSettings, Retuner};
 use nih_plug::prelude::Params;
 
 /// Stands in for a host: parameter values, kept here, and a log the test can read.
@@ -61,7 +64,8 @@ fn main() {
     let host = FakeHost { values: values.clone(), log: log.clone() };
     let initial = values.lock().unwrap().clone();
 
-    let mut core = rebuild(&params, &shared, voice_params(&initial), fs).expect("a rate the engine runs at");
+    let mut choir = rebuild(&params, &shared, voice_params(&initial), fs).expect("a rate the engine runs at");
+    let mut retune = Retuner::new(None::<MtsClient>);
     let bridge = Arc::new(Bridge::new(params.clone(), shared.clone(), Box::new(host)));
     // a project the test restores, for the audio thread to come back from as `initialize` does
     let restore: Arc<Mutex<Option<Settings>>> = Arc::new(Mutex::new(None));
@@ -87,7 +91,7 @@ fn main() {
                 if let Some(s) = restore.lock().unwrap().take() {
                     *params.settings.write().unwrap() = s;
                     if let Some(rebuilt) = rebuild(&params, &shared, voice, fs) {
-                        core = rebuilt;
+                        choir = rebuilt;
                     }
                 }
                 let on = playing.load(Ordering::Relaxed);
@@ -99,15 +103,19 @@ fn main() {
                 if !on {
                     position = 0.0;
                 }
-                core.begin_block(&voice, Transport { playing: on, position: Some(position), beats: Some(position), tempo: Some(tempo), samples: buf.len() }, &shared);
+                choir.begin_block(&voice, Transport { playing: on, position: Some(position), beats: Some(position), tempo: Some(tempo), samples: buf.len() }, &shared, Canon { voices: 1, positions: [0.0; 16], restart: true });
                 if on {
                     position += buf.len() as f64 / fs * tempo / 60.0;
                 }
                 for e in host_events.lock().unwrap().drain(..) {
-                    core.event(e);
+                    match e {
+                        Event::NoteOn { midi, velocity, channel } => choir.note_on(midi, velocity, channel),
+                        Event::NoteOff { midi } => choir.note_off(midi, 0),
+                        other => choir.event(other),
+                    }
                 }
-                core.render(&mut buf);
-                core.end_block(buf.len(), &shared);
+                choir.render(&mut buf, &mut retune, RetuneSettings { enabled: false, mpe: true, continuous: true });
+                choir.end_block(buf.len(), &shared);
                 shared.feed_scope(&buf);
                 shared.note_load(started.elapsed().as_nanos() as u64, buf.len());
                 next += block;

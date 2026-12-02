@@ -119,6 +119,11 @@ impl Singer {
         core::mem::replace(&mut self.syllables, syllables)
     }
 
+    /// How many syllables the lyrics have.
+    pub fn len(&self) -> usize {
+        self.syllables.len()
+    }
+
     /// Point the cursor at a syllable (clamped to the lyrics).
     pub fn set_cursor(&mut self, i: usize) {
         self.cursor = i.min(self.syllables.len() - 1);

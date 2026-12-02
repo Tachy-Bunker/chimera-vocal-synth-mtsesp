@@ -223,6 +223,14 @@ its start. MIDI Tuning Standard SysEx from the host sets the tuning when no mast
 retune goes through the bend, so the sound is unchanged with no master. Design and status:
 [mts-esp.md](mts-esp.md).
 
+**Voices** (host parameter `Voices`, 1 to 8, default 1). With 2 or more and Sing selected, each note
+sounds on a free voice, up to the count: notes that start together on one channel (within 30 ms)
+sing the same syllable, and the lyrics advance once per group. Each MIDI channel has its own place in
+the lyrics, set by its parameter `Ch n Lyric Position` (a fraction: each syllable is 1/N). Moved
+during a note, it takes effect on the channel's next note. With one voice, the position parameters
+move the one lyric position. The page's keys always sing on the first voice. MPE gives each note its
+own channel, so use one voice with MPE. Design: [polyphony.md](polyphony.md).
+
 ## State
 
 Host parameters (automatable): output gain, vibrato depth and rate, breath, pressed, bright,

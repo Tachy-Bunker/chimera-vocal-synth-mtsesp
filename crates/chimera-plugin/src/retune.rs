@@ -2,7 +2,7 @@
 //! is retuned. The client API itself is in [`crate::mts`]; the pitch goes through the core's bend
 //! ([`Core::set_retune`]). See docs/mts-esp.md.
 
-use crate::core::{Core, Event};
+use crate::core::{Core, Event, MAX_VOICES};
 use crate::mts::MtsClient;
 
 /// How the plugin uses MTS-ESP, from its parameters.
@@ -58,13 +58,13 @@ pub struct Retuner<T: Tuning> {
     tuning: T,
     /// note-ons the master filtered, by key: their note-offs are dropped too
     filtered: [bool; 128],
-    /// the key, its channel and the press that the last ratio was asked for
-    last: Option<(u8, Option<u8>, u32)>,
+    /// per voice: the key, its channel and the press that the last ratio was asked for
+    last: [Option<(u8, Option<u8>, u32)>; MAX_VOICES],
 }
 
 impl<T: Tuning> Retuner<T> {
     pub fn new(tuning: T) -> Self {
-        Self { tuning, filtered: [false; 128], last: None }
+        Self { tuning, filtered: [false; 128], last: [None; MAX_VOICES] }
     }
 
     /// Whether a host event reaches the core. A note-on the master filters sounds nothing, and
@@ -85,22 +85,22 @@ impl<T: Tuning> Retuner<T> {
         }
     }
 
-    /// Before the core renders: retune the pitch that's sounding. Continuous mode asks the client
-    /// every time; otherwise only when the key or its press changes. With nothing sounding, the
+    /// Before the core renders: retune the pitch that's sounding on `voice`. Continuous mode asks the
+    /// client every time; otherwise only when the key or its press changes. With nothing sounding, the
     /// last retune stays, so a release keeps its pitch.
-    pub fn update(&mut self, core: &mut Core, s: RetuneSettings) {
+    pub fn update(&mut self, core: &mut Core, voice: usize, s: RetuneSettings) {
         if !s.enabled {
-            self.last = None;
+            self.last[voice] = None;
             core.set_retune(1.0);
             return;
         }
         let Some((midi, channel)) = core.pitch_key() else { return };
         let channel = if s.mpe { None } else { channel };
         let key = (midi, channel, core.presses());
-        if !s.continuous && self.last == Some(key) {
+        if !s.continuous && self.last[voice] == Some(key) {
             return;
         }
-        self.last = Some(key);
+        self.last[voice] = Some(key);
         core.set_retune(self.tuning.retuning_as_ratio(midi, channel));
     }
 
@@ -112,7 +112,7 @@ impl<T: Tuning> Retuner<T> {
     /// Back to nothing held and nothing asked: after a reset.
     pub fn reset(&mut self) {
         self.filtered = [false; 128];
-        self.last = None;
+        self.last = [None; MAX_VOICES];
     }
 }
 

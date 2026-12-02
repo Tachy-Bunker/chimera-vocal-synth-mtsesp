@@ -826,7 +826,7 @@ fn a_new_body_stops_the_line_and_replans_for_its_airway() {
     let params = Arc::new(ChimeraParams::default());
     let shared = Arc::new(Shared::default());
     let bridge = Bridge::new(params.clone(), shared.clone(), Box::new(Host));
-    let mut c = chimera_plugin::rebuild(&params, &shared, params.voice(), FS).unwrap();
+    let mut c = chimera_plugin::rebuild(&params, &shared, params.voice(), FS).unwrap().into_primary();
     let rev = shared.revision.load(Ordering::Relaxed);
     let send = |json: String| bridge.command(&json.replacen('{', &format!("{{\"rev\":{rev},"), 1));
     send(r#"{"type":"mode","mode":"speak"}"#.to_string());
@@ -1210,7 +1210,7 @@ fn entering_beatbox_sets_its_posture_in_the_same_command() {
     let params = Arc::new(ChimeraParams::default());
     let shared = Arc::new(Shared::default());
     let bridge = Bridge::new(params.clone(), shared.clone(), Box::new(Host));
-    let mut c = chimera_plugin::rebuild(&params, &shared, params.voice(), FS).unwrap();
+    let mut c = chimera_plugin::rebuild(&params, &shared, params.voice(), FS).unwrap().into_primary();
     let rev = shared.revision.load(Ordering::Relaxed);
     let jaw = |s: &Settings| s.artic.get(ArticKey::Jaw);
     let ready = beat_ready(BodyMix::MALE).get(ArticKey::Jaw);
@@ -1309,7 +1309,7 @@ fn a_restart_in_beatbox_comes_back_the_same() {
     params.settings.write().unwrap().mode = Mode::Beatbox;
     params.settings.write().unwrap().beat = BeatSettings { steps: parse_beat("B . m:43 ."), bpm: 77.0, swing: 0.3, preset: None, mic: false, follow: true };
     let rev = shared.revision.load(Ordering::Relaxed);
-    let c = chimera_plugin::rebuild(&params, &shared, params.voice(), FS).unwrap();
+    let c = chimera_plugin::rebuild(&params, &shared, params.voice(), FS).unwrap().into_primary();
     assert_ne!(shared.revision.load(Ordering::Relaxed), rev, "the page will read the state again");
     assert_eq!(c.latency_samples(), (BEAT_LATENCY * FS).round() as u32);
     assert_eq!((c.engine().beat().steps().len(), c.engine().beat().bpm, c.engine().beat().swing), (4, 77.0, 0.3));

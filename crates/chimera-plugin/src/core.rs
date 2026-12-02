@@ -26,6 +26,8 @@ use crate::speech::{SpeechSettings, SpokenLine, plan_lines};
 
 /// The lowest sample rate the engine is stable at (Hz): the airway gives NaN at 22.05 kHz.
 pub const MIN_SAMPLE_RATE: f64 = 32000.0;
+/// Voices: one [`Core`] each. The host's `Voices` parameter picks how many sing (see docs/polyphony.md).
+pub const MAX_VOICES: usize = 8;
 pub const DEFAULT_LYRICS: &str = "Hello there, I am a voice made of air.";
 /// Notes from the on-screen keys waiting for the audio thread.
 const MAX_UI_NOTES: usize = 256;
@@ -337,8 +339,9 @@ impl Default for TelemetryFrame {
 /// What the editor and the audio thread share.
 #[derive(Default)]
 pub struct Shared {
-    pending: Mutex<Pending>,
-    dirty: AtomicBool,
+    /// one per voice: each core takes its own, so each sees every change (see docs/polyphony.md)
+    pending: [Mutex<Pending>; MAX_VOICES],
+    dirty: [AtomicBool; MAX_VOICES],
     /// held while the project's settings and `pending` change together, so an edit from the page
     /// and a restore can't interleave. Never touched on the audio thread.
     transaction: Mutex<()>,
@@ -390,8 +393,8 @@ pub struct Shared {
 }
 
 impl Shared {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Pending> {
-        self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    fn lock(&self, slot: usize) -> std::sync::MutexGuard<'_, Pending> {
+        self.pending[slot].lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// See [`Shared::transaction`](#structfield.transaction). Don't call into the host under this.
@@ -399,17 +402,26 @@ impl Shared {
         self.transaction.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Change what the audio thread will take next. Main thread.
-    pub fn edit(&self, f: impl FnOnce(&mut Pending)) {
-        let mut p = self.lock();
+    /// Change what every voice takes next. Main thread.
+    pub fn edit(&self, mut f: impl FnMut(&mut Pending)) {
+        for slot in 0..MAX_VOICES {
+            let mut p = self.lock(slot);
+            f(&mut p);
+            self.dirty[slot].store(true, Ordering::Release);
+        }
+    }
+
+    /// Change what the first voice takes next: the page's keys, pads, speech and hits. Main thread.
+    pub fn edit_primary(&self, f: impl FnOnce(&mut Pending)) {
+        let mut p = self.lock(0);
         f(&mut p);
-        self.dirty.store(true, Ordering::Release);
+        self.dirty[0].store(true, Ordering::Release);
     }
 
     /// A note from the on-screen keys. If the queue is full, every UI key lifts instead, so a
     /// dropped release can't leave a note stuck.
     pub fn ui_note(&self, note: UiNote) {
-        self.edit(|p| {
+        self.edit_primary(|p| {
             if p.notes.len() < MAX_UI_NOTES {
                 p.notes.push(note);
             } else {
@@ -421,7 +433,7 @@ impl Shared {
 
     /// Lift every key the UI holds (the window closed).
     pub fn clear_ui_keys(&self) {
-        self.edit(|p| {
+        self.edit_primary(|p| {
             p.notes.clear();
             p.clear_ui_keys = true;
         });
@@ -429,15 +441,24 @@ impl Shared {
 
     /// Send a voice built off the audio thread. Dropped if it isn't for the current sample rate.
     pub fn send_voice(&self, voice: Box<HumanVoice>, body: BodyMix) {
-        let mut p = self.lock();
-        if voice.fs_out != p.sample_rate {
-            drop(p);
+        let fs = voice.fs_out;
+        if fs != self.lock(0).sample_rate {
             return;
         }
-        let freed = (p.retired_voice.take(), p.voice.replace((voice, body)));
-        self.dirty.store(true, Ordering::Release);
-        drop(p);
-        drop(freed); // outside the lock: the audio thread must not find it busy for this long
+        // The other voices build their own from the same body, here: a clone would keep only the
+        // lengths of the engine's reserved buffers, and the audio thread would then allocate as a
+        // voice grows.
+        let mut first = Some(voice);
+        let mut frees = Vec::with_capacity(MAX_VOICES);
+        for slot in 0..MAX_VOICES {
+            let copy = first.take().unwrap_or_else(|| Engine::prepare_voice(fs, body));
+            let mut p = self.lock(slot);
+            let freed = (p.retired_voice.take(), p.voice.replace((copy, body)));
+            self.dirty[slot].store(true, Ordering::Release);
+            drop(p);
+            frees.push(freed); // outside the lock: the audio thread must not find it busy for this long
+        }
+        drop(frees);
     }
 
     /// New lyrics: for the audio thread, and for the editor to show.
@@ -445,11 +466,15 @@ impl Shared {
         let live = syllables_from(&syllables);
         *self.syllables.lock().unwrap_or_else(|e| e.into_inner()) = syllables;
         self.syllables_version.fetch_add(1, Ordering::Relaxed);
-        let mut p = self.lock();
-        let freed = (p.retired_syllables.take(), p.syllables.replace(live));
-        self.dirty.store(true, Ordering::Release);
-        drop(p);
-        drop(freed);
+        let mut frees = Vec::with_capacity(MAX_VOICES);
+        for slot in 0..MAX_VOICES {
+            let mut p = self.lock(slot);
+            let freed = (p.retired_syllables.take(), p.syllables.replace(live.clone()));
+            self.dirty[slot].store(true, Ordering::Release);
+            drop(p);
+            frees.push(freed);
+        }
+        drop(frees);
     }
 
     /// A number no set of speech plans has had.
@@ -466,19 +491,19 @@ impl Shared {
             doc.lines = lines;
             doc.lines_generation = generation;
         }
-        let mut p = self.lock();
+        let mut p = self.lock(0);
         let reset = reset || p.speech.as_ref().is_some_and(|s| s.reset);
         let freed = (p.retired_speech.take(), p.speech.replace(NewSpeech { plans, generation, reset }));
-        self.dirty.store(true, Ordering::Release);
+        self.dirty[0].store(true, Ordering::Release);
         drop(p);
         drop(freed);
     }
 
     /// A new pattern for the sequencer.
     pub fn send_beat_steps(&self, steps: Vec<Option<BeatStep>>) {
-        let mut p = self.lock();
+        let mut p = self.lock(0);
         let freed = (p.retired_steps.take(), p.beat_steps.replace(steps));
-        self.dirty.store(true, Ordering::Release);
+        self.dirty[0].store(true, Ordering::Release);
         drop(p);
         drop(freed);
     }
@@ -501,9 +526,9 @@ impl Shared {
             doc.pad = Some(line);
             doc.pad_generation = generation;
         }
-        let mut p = self.lock();
+        let mut p = self.lock(0);
         let freed = (p.retired_pad.take(), p.pad.replace((gestures, generation)));
-        self.dirty.store(true, Ordering::Release);
+        self.dirty[0].store(true, Ordering::Release);
         drop(p);
         drop(freed);
     }
@@ -519,13 +544,15 @@ impl Shared {
 
     /// Start afresh, as `initialize` does: nothing queued is for the new [`Core`].
     pub fn restart(&self, sample_rate: f64) {
-        let fresh = Pending { sample_rate, notes: Vec::with_capacity(MAX_UI_NOTES), hits: Vec::with_capacity(MAX_UI_HITS), ..Default::default() };
-        let mut p = self.lock();
-        let old = std::mem::replace(&mut *p, fresh);
-        // under the same lock: an edit published right after must keep its notification
-        self.dirty.store(false, Ordering::Release);
-        drop(p);
-        drop(old);
+        for slot in 0..MAX_VOICES {
+            let fresh = Pending { sample_rate, notes: Vec::with_capacity(MAX_UI_NOTES), hits: Vec::with_capacity(MAX_UI_HITS), ..Default::default() };
+            let mut p = self.lock(slot);
+            let old = std::mem::replace(&mut *p, fresh);
+            // under the same lock: an edit published right after must keep its notification
+            self.dirty[slot].store(false, Ordering::Release);
+            drop(p);
+            drop(old);
+        }
         let mut scope = self.scope.lock().unwrap_or_else(|e| e.into_inner());
         scope.clear();
         scope.reserve_exact(SCOPE_SAMPLES);
@@ -588,6 +615,8 @@ pub struct Core {
     labels: [u8; TELE_LABELS],
     /// presses so far (see [`Shared::note_serial`])
     presses: u32,
+    /// which shared slot this core takes; slot 0 also reports telemetry
+    slot: usize,
     /// the MTS-ESP retune of the pitch that's sounding, as a frequency ratio (1: none)
     retune: f64,
     /// each line's gestures, and the generation of those plans
@@ -681,6 +710,7 @@ impl Core {
             block,
             labels: [0; TELE_LABELS],
             presses: 0,
+            slot: 0,
             retune: 1.0,
             speech_cursor: settings.speech.start_line.min(prepared.speech.len().saturating_sub(1)),
             speech_start: settings.speech.start_line.min(prepared.speech.len().saturating_sub(1)),
@@ -1062,11 +1092,11 @@ impl Core {
 
     /// Take what the editor has sent, if the lock is free.
     fn intake(&mut self, shared: &Shared) {
-        if !shared.dirty.load(Ordering::Acquire) {
+        if !shared.dirty[self.slot].load(Ordering::Acquire) {
             return;
         }
-        let Ok(mut p) = shared.pending.try_lock() else { return };
-        shared.dirty.store(false, Ordering::Release);
+        let Ok(mut p) = shared.pending[self.slot].try_lock() else { return };
+        shared.dirty[self.slot].store(false, Ordering::Release);
         if let Some((mut voice, body)) = p.voice.take() {
             // the new voice has no score: a sung note would hang, and its coda has nowhere to go
             self.stop_notes();
@@ -1258,6 +1288,26 @@ impl Core {
         }
     }
 
+    /// Which shared slot this core takes: 0 for the first voice, which also reports telemetry.
+    pub fn set_slot(&mut self, slot: usize) {
+        self.slot = slot.min(MAX_VOICES - 1);
+    }
+
+    /// The mode the keys play in.
+    pub fn mode(&self) -> Mode {
+        self.mode
+    }
+
+    /// Point the next note at a syllable (clamped to the lyrics).
+    pub fn set_position(&mut self, syllable: usize) {
+        self.singer.set_cursor(syllable);
+    }
+
+    /// How many syllables the lyrics have.
+    pub fn lyric_count(&self) -> usize {
+        self.singer.len()
+    }
+
     /// The retune now set (1: none).
     pub fn retune(&self) -> f64 {
         self.retune
@@ -1357,6 +1407,10 @@ impl Core {
 
     /// End of a block of `samples`: tell the editor where things are.
     pub fn end_block(&mut self, samples: usize, shared: &Shared) {
+        // the other voices report nothing: slot 0 speaks for the instrument
+        if self.slot != 0 {
+            return;
+        }
         shared.cursor.store(self.singer.cursor() as i32, Ordering::Relaxed);
         shared.sung.store(self.singer.sung().map_or(-1, |i| i as i32), Ordering::Relaxed);
         let note = match self.mode {

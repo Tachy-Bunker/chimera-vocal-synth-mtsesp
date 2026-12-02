@@ -92,7 +92,7 @@ fn render(c: &mut Core, retuner: Option<&mut Retuner<Fake>>, s: RetuneSettings, 
         None => c.render(out),
         Some(r) => {
             for part in out.chunks_mut(STEP) {
-                r.update(c, s);
+                r.update(c, 0, s);
                 c.render(part);
             }
         }

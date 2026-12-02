@@ -17,6 +17,7 @@ pub mod bridge;
 #[cfg(target_os = "linux")]
 mod browser;
 pub mod close_mic;
+pub mod choir;
 pub mod core;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod editor;
@@ -25,13 +26,10 @@ pub mod mts;
 pub mod retune;
 pub mod speech;
 
-use self::core::{BREATH_MAX, Core, Event, MIN_SAMPLE_RATE, Prepared, Settings, Shared, Transport, VoiceParams};
+use self::choir::{Canon, Choir};
+use self::core::{BREATH_MAX, Core, Event, MAX_VOICES, MIN_SAMPLE_RATE, Prepared, Settings, Shared, Transport, VoiceParams};
 use self::mts::{MtsClient, MtsSysEx};
 use self::retune::{RetuneSettings, Retuner};
-
-/// The engine renders in steps this long, so a retune reaches the voice within one of them (1.5 ms
-/// at 44.1 kHz). The sound doesn't depend on the step: see `output_does_not_depend_on_the_hosts_block_size`.
-const RETUNE_STEP: usize = 64;
 
 /// The pronouncing dictionary, parsed once (off the audio thread).
 pub fn g2p() -> &'static EnglishG2P {
@@ -53,16 +51,24 @@ pub fn g2p() -> &'static EnglishG2P {
 /// The transaction comes before reading the settings: a command from the page then either finished
 /// first, and is in them, or waits and finds a new revision, and is dropped. Read outside it, an edit
 /// landing in between would be saved and shown but never reach the audio thread.
-pub fn rebuild(params: &ChimeraParams, shared: &Shared, voice: VoiceParams, fs: f64) -> Option<Core> {
+pub fn rebuild(params: &ChimeraParams, shared: &Shared, voice: VoiceParams, fs: f64) -> Option<Choir> {
     let _together = shared.transaction();
     let settings = params.settings.read().unwrap_or_else(|e| e.into_inner()).clone();
     let prepared = Prepared::of(&settings, shared);
     shared.restart(fs);
     // below this the airway goes unstable: stay silent rather than refusing to activate, which
     // some hosts' plugin scans treat as an error
-    let core = (fs >= MIN_SAMPLE_RATE).then(|| Core::new(fs, &settings, &prepared, voice, shared));
+    let choir = (fs >= MIN_SAMPLE_RATE).then(|| {
+        let cores = (0..MAX_VOICES).map(|_| Core::new(fs, &settings, &prepared, voice, shared)).collect();
+        Choir::new(cores, fs)
+    });
     shared.adopt(prepared);
-    core
+    choir
+}
+
+/// What the host has set for the voices, read at the start of each block.
+fn canon(params: &ChimeraParams) -> Canon {
+    Canon { voices: params.voices.value() as usize, positions: [params.lyric_pos_1.value(), params.lyric_pos_2.value(), params.lyric_pos_3.value(), params.lyric_pos_4.value(), params.lyric_pos_5.value(), params.lyric_pos_6.value(), params.lyric_pos_7.value(), params.lyric_pos_8.value(), params.lyric_pos_9.value(), params.lyric_pos_10.value(), params.lyric_pos_11.value(), params.lyric_pos_12.value(), params.lyric_pos_13.value(), params.lyric_pos_14.value(), params.lyric_pos_15.value(), params.lyric_pos_16.value()], restart: params.restart.value() }
 }
 
 /// The host parameters. Their IDs are permanent once released: saved projects refer to them.
@@ -105,6 +111,73 @@ pub struct ChimeraParams {
     /// MTS-ESP: retune while a note sounds (off: only when it starts)
     #[id = "mts_continuous"]
     pub mts_continuous: BoolParam,
+    /// the voices that sing at once (1: one voice, as before; with more, a chord sings one syllable)
+    #[id = "voices"]
+    pub voices: IntParam,
+    /// MIDI channel 1's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_1"]
+    pub lyric_pos_1: FloatParam,
+    /// MIDI channel 2's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_2"]
+    pub lyric_pos_2: FloatParam,
+    /// MIDI channel 3's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_3"]
+    pub lyric_pos_3: FloatParam,
+    /// MIDI channel 4's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_4"]
+    pub lyric_pos_4: FloatParam,
+    /// MIDI channel 5's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_5"]
+    pub lyric_pos_5: FloatParam,
+    /// MIDI channel 6's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_6"]
+    pub lyric_pos_6: FloatParam,
+    /// MIDI channel 7's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_7"]
+    pub lyric_pos_7: FloatParam,
+    /// MIDI channel 8's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_8"]
+    pub lyric_pos_8: FloatParam,
+    /// MIDI channel 9's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_9"]
+    pub lyric_pos_9: FloatParam,
+    /// MIDI channel 10's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_10"]
+    pub lyric_pos_10: FloatParam,
+    /// MIDI channel 11's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_11"]
+    pub lyric_pos_11: FloatParam,
+    /// MIDI channel 12's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_12"]
+    pub lyric_pos_12: FloatParam,
+    /// MIDI channel 13's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_13"]
+    pub lyric_pos_13: FloatParam,
+    /// MIDI channel 14's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_14"]
+    pub lyric_pos_14: FloatParam,
+    /// MIDI channel 15's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_15"]
+    pub lyric_pos_15: FloatParam,
+    /// MIDI channel 16's place in the lyrics, as a fraction: with Voices above 1 its notes start
+    /// there (each syllable is 1/N). Moved during a note, it waits for the next one.
+    #[id = "lyric_pos_16"]
+    pub lyric_pos_16: FloatParam,
     #[persist = "settings"]
     pub settings: RwLock<Settings>,
     /// the editor window's size (points)
@@ -135,6 +208,23 @@ impl Default for ChimeraParams {
             mpe: BoolParam::new("MPE", true),
             mts: BoolParam::new("MTS-ESP", true),
             mts_continuous: BoolParam::new("MTS-ESP Continuous", true),
+            voices: IntParam::new("Voices", 1, IntRange::Linear { min: 1, max: MAX_VOICES as i32 }),
+            lyric_pos_1: percent("Ch 1 Lyric Position", 0.0),
+            lyric_pos_2: percent("Ch 2 Lyric Position", 0.0),
+            lyric_pos_3: percent("Ch 3 Lyric Position", 0.0),
+            lyric_pos_4: percent("Ch 4 Lyric Position", 0.0),
+            lyric_pos_5: percent("Ch 5 Lyric Position", 0.0),
+            lyric_pos_6: percent("Ch 6 Lyric Position", 0.0),
+            lyric_pos_7: percent("Ch 7 Lyric Position", 0.0),
+            lyric_pos_8: percent("Ch 8 Lyric Position", 0.0),
+            lyric_pos_9: percent("Ch 9 Lyric Position", 0.0),
+            lyric_pos_10: percent("Ch 10 Lyric Position", 0.0),
+            lyric_pos_11: percent("Ch 11 Lyric Position", 0.0),
+            lyric_pos_12: percent("Ch 12 Lyric Position", 0.0),
+            lyric_pos_13: percent("Ch 13 Lyric Position", 0.0),
+            lyric_pos_14: percent("Ch 14 Lyric Position", 0.0),
+            lyric_pos_15: percent("Ch 15 Lyric Position", 0.0),
+            lyric_pos_16: percent("Ch 16 Lyric Position", 0.0),
             settings: RwLock::new(Settings::default()),
             window: RwLock::new(bridge::WINDOW_DEFAULT),
         }
@@ -166,21 +256,13 @@ pub struct Chimera {
     retune: Retuner<Option<MtsClient>>,
     shared: Arc<Shared>,
     /// None until active, and below [`MIN_SAMPLE_RATE`]
-    core: Option<Core>,
+    choir: Option<Choir>,
     mono: Vec<f32>,
 }
 
 impl Default for Chimera {
     fn default() -> Self {
-        Self { params: Arc::new(ChimeraParams::default()), retune: Retuner::new(MtsClient::register()), shared: Arc::new(Shared::default()), core: None, mono: Vec::new() }
-    }
-}
-
-/// Render `out`, retuning before each step of [`RETUNE_STEP`] samples.
-fn render_retuned(core: &mut Core, retune: &mut Retuner<Option<MtsClient>>, s: RetuneSettings, out: &mut [f32]) {
-    for part in out.chunks_mut(RETUNE_STEP) {
-        retune.update(core, s);
-        core.render(part);
+        Self { params: Arc::new(ChimeraParams::default()), retune: Retuner::new(MtsClient::register()), shared: Arc::new(Shared::default()), choir: None, mono: Vec::new() }
     }
 }
 
@@ -232,9 +314,9 @@ impl Plugin for Chimera {
     // Runs where the host activates or restores, with `process` held off by nih-plug's plugin lock.
     fn initialize(&mut self, _layout: &AudioIOLayout, config: &BufferConfig, context: &mut impl InitContext<Self>) -> bool {
         let fs = config.sample_rate as f64;
-        self.core = rebuild(&self.params, &self.shared, self.params.voice(), fs);
-        match &self.core {
-            Some(core) => context.set_latency_samples(core.latency_samples()),
+        self.choir = rebuild(&self.params, &self.shared, self.params.voice(), fs);
+        match &self.choir {
+            Some(choir) => context.set_latency_samples(choir.latency_samples()),
             None => nih_error!("CHIMERA needs a sample rate of at least {MIN_SAMPLE_RATE} Hz; it stays silent"),
         }
         self.mono = vec![0.0; config.max_buffer_size as usize];
@@ -243,8 +325,8 @@ impl Plugin for Chimera {
 
     fn reset(&mut self) {
         self.retune.reset();
-        if let Some(core) = self.core.as_mut() {
-            core.reset();
+        if let Some(choir) = self.choir.as_mut() {
+            choir.reset();
         }
     }
 
@@ -253,7 +335,7 @@ impl Plugin for Chimera {
         let n = buffer.samples();
         let out = buffer.as_slice();
         let (shared, params) = (self.shared.clone(), self.params.clone());
-        let (Some(core), false, true) = (self.core.as_mut(), shared.faulted.load(Ordering::Relaxed), n <= self.mono.len()) else {
+        let (Some(choir), false, true) = (self.choir.as_mut(), shared.faulted.load(Ordering::Relaxed), n <= self.mono.len()) else {
             for ch in out.iter_mut() {
                 ch.fill(0.0);
             }
@@ -267,29 +349,43 @@ impl Plugin for Chimera {
             let t = context.transport();
             let beats = t.pos_beats();
             let transport = Transport { playing: t.playing, position: beats.or_else(|| t.pos_samples().map(|s| s as f64)), beats, tempo: t.tempo, samples: n };
-            core.begin_block(&params.voice(), transport, &shared);
+            choir.begin_block(&params.voice(), transport, &shared, canon(&params));
             // Beatbox has latency and the other modes don't: nih-plug tells the host if this changed
-            context.set_latency_samples(core.latency_samples());
+            context.set_latency_samples(choir.latency_samples());
             // split the block at each event, so notes start on their sample
             let mut at = 0;
             while let Some(ev) = context.next_event() {
                 let t = (ev.timing() as usize).min(n);
                 if t > at {
-                    render_retuned(core, retune, s, &mut mono[at..t]);
+                    choir.render(&mut mono[at..t], retune, s);
                     at = t;
                 }
-                if let NoteEvent::MidiSysEx { message, .. } = &ev {
-                    retune.sysex(message.bytes());
-                } else if let Some(e) = core_event(&ev) {
-                    if retune.accept(&e, s) {
-                        core.event(e);
+                match ev {
+                    NoteEvent::MidiSysEx { message, .. } => retune.sysex(message.bytes()),
+                    NoteEvent::NoteOn { note, velocity, channel, .. } => {
+                        let velocity = (velocity * 127.0) as f64;
+                        if retune.accept(&Event::NoteOn { midi: note, velocity, channel }, s) {
+                            choir.note_on(note, velocity, channel);
+                        }
+                    }
+                    NoteEvent::NoteOff { note, channel, .. } => {
+                        if retune.accept(&Event::NoteOff { midi: note }, s) {
+                            choir.note_off(note, channel);
+                        }
+                    }
+                    _ => {
+                        if let Some(e) = core_event(&ev)
+                            && retune.accept(&e, s)
+                        {
+                            choir.event(e);
+                        }
                     }
                 }
             }
             if at < n {
-                render_retuned(core, retune, s, &mut mono[at..n]);
+                choir.render(&mut mono[at..n], retune, s);
             }
-            core.end_block(n, &shared);
+            choir.end_block(n, &shared);
         }));
         // a panic, or a non-finite sample (an unstable airway): silence, for good, rather than
         // sending NaN into the host's mix bus
