@@ -123,7 +123,7 @@ const fmt = readFileSync(join(external, "clap-wrapper/libs/fmt/fmt/format.h"), "
 section("{fmt}", [], [{ name: "licence, from fmt/format.h", text: fmt.slice(fmt.indexOf("Copyright"), fmt.indexOf("*/")) }]);
 
 // ---- the MTS-ESP client the plugin compiles (crates/chimera-plugin/vendor/mts-esp)
-section("MTS-ESP client, ODDSound Ltd.", [], [{ name: "licence (0BSD)", text: readFileSync("crates/chimera-plugin/vendor/mts-esp/LICENSE", "utf8") }]);
+section("MTS-ESP client, ODDSound Ltd.", [], [{ name: "licence (0BSD)", text: readFileSync("crates/mts-esp/vendor/LICENSE", "utf8") }]);
 
 // ---- the page's JavaScript
 const js = new Set<string>();

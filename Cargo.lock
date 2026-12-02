@@ -240,13 +240,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "chimera-fx"
+version = "0.2.1"
+dependencies = [
+ "chimera",
+ "mts-esp",
+ "nih_plug",
+]
+
+[[package]]
 name = "chimera-plugin"
 version = "0.2.1"
 dependencies = [
- "cc",
  "chimera",
  "clap-wrapper",
  "flate2",
+ "mts-esp",
  "nih_plug",
  "objc2",
  "objc2-core-foundation",
@@ -1289,6 +1298,13 @@ checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
  "simd-adler32",
+]
+
+[[package]]
+name = "mts-esp"
+version = "0.2.1"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

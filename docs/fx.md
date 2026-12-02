@@ -1,0 +1,44 @@
+# CHIMERA FX: the vocal tract as a filter
+
+*Design and measurements. Crate: `crates/chimera-fx` (CLAP). Tract and resonator: `crates/chimera/src/fx.rs`.*
+
+## What it is
+
+A monophonic effect: the host's audio goes through the vocal tract's resonances (the same airway
+model the voice uses, with no oscillator and no glottal source), and a note sets one more resonance
+at its pitch. Notes are retuned by MTS-ESP, through the shared `mts-esp` crate.
+
+- **Tract:** up to six resonances from the airway's linear model (`transfer_function` + `find_peaks`
+  at a posture, 96 kHz), one per body (male, female, child). Each is a two-pole resonator, scaled
+  by its level relative to the strongest.
+- **Note:** a resonator at the note's frequency, bandwidth = frequency ÷ Resonance Q. It adds to the
+  tract's output (`t + level · r`), so the note's centre gets a boost. The level fades in and out
+  with the note; the centre glides between notes (Glide) and follows the MTS-ESP master while the
+  note sounds.
+- **Monophonic:** the last note held sounds; a note let go returns to the one underneath it.
+- **Parameters:** Body, Resonance Q, Glide, Gain.
+- **Test source:** the measurement harness (`examples/measure.rs`) feeds a saw. It is not a plugin
+  control.
+
+## Measurements (release, this machine, 48 kHz)
+
+- Tract formants, male: 524, 1549, 2310, 3607, 4028 Hz (levels −3.5 … −6.8 dB, then −18 dB).
+  Female and child are in the same ranges.
+- Filter cost: 0.02–0.03% of one core in real time. The voice is 39% of a core for one sounding
+  note, so the FX is about 1000× cheaper per note.
+- A note at 440 Hz lifts the saw's 440 Hz harmonic by +3.4 dB; at 880 Hz, +3.6 dB. (A pure tone at
+  the centre would get +6 dB; a saw's neighbouring harmonics take part of it.)
+
+## Traps found on the way
+
+- A unity-gain resonator mixed with the dry tract (`(1−level)·t + level·r`) lowers every frequency
+  except its centre, and so adds no peak: the measurement read 0 dB. The note adds to the tract instead.
+- A saw at 110 Hz has harmonics only at multiples of 110 Hz; a test at 1 kHz measured nothing. Test
+  at a harmonic (990 = 9 × 110).
+
+## Not done
+
+- A plugin host run (no DAW here); the CLAP is built (`target/plugin/chimera_fx.dll`) but not packaged.
+- VST3/AU wrappers (chimera-plugin uses clap-wrapper for them; the same approach applies).
+- Live MTS-ESP retune of the FX in a host: the code calls `retuning_as_ratio` per block, checked by
+  reading only.

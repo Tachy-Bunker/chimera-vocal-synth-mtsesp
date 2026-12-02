@@ -1,0 +1,13 @@
+[package]
+name = "mts-esp"
+description = "The MTS-ESP client (ODDSound, 0BSD) for Rust: follow a master's tuning from a plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[build-dependencies]
+# compiles the vendored client (vendor/), see build.rs
+cc = "1.11"
