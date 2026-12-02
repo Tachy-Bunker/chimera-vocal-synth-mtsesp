@@ -54,6 +54,7 @@ function TopBar() {
     <header className="topbar">
       <div className="brand">
         <span className="wordmark">Chimera</span>
+        <span className="port-credit">MTS-ESP port by Tachy Bunker</span>
         <span className="tagline">A voice grown from a simulated airway</span>
       </div>
       <Segmented<Mode>
