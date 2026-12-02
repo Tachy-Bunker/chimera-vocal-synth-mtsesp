@@ -64,6 +64,13 @@ impl Resonator {
         self.a = sqrt(re * re + im * im);
     }
 
+    /// |H| at `theta` (radians per sample): the resonator's gain there.
+    pub fn response(&self, theta: f64) -> f64 {
+        let re = 1.0 - self.b * cos(theta) - self.c * cos(2.0 * theta);
+        let im = self.b * sin(theta) + self.c * sin(2.0 * theta);
+        self.a / sqrt(re * re + im * im).max(1e-300)
+    }
+
     #[inline]
     pub fn tick(&mut self, x: f64) -> f64 {
         let y = self.a * x + self.b * self.y1 + self.c * self.y2;
@@ -78,23 +85,32 @@ impl Resonator {
 pub struct TractFilter {
     fs: f64,
     formants: [Resonator; MAX_FORMANTS],
-    /// each formant's level, linear, relative to the strongest
-    gains: [f64; MAX_FORMANTS],
+    /// the cascade's gain: its loudest point is unity. Each section is unity at its own centre only,
+    /// so a cascade without this attenuates a sound by many orders of magnitude.
+    scale: f64,
     count: usize,
 }
 
 impl TractFilter {
     pub fn new(fs: f64) -> TractFilter {
-        TractFilter { fs, formants: [Resonator::default(); MAX_FORMANTS], gains: [1.0; MAX_FORMANTS], count: 0 }
+        TractFilter { fs, formants: [Resonator::default(); MAX_FORMANTS], scale: 1.0, count: 0 }
     }
 
-    /// Install the tract's resonances (from [`tract_formants`], designed off the audio thread).
+    /// Install the tract's resonances (from [`tract_formants`], designed off the audio thread). The
+    /// cascade's response is measured over the speech band and scaled so its loudest point is unity.
     pub fn set_formants(&mut self, formants: &[Formant]) {
         self.count = formants.len().min(MAX_FORMANTS);
         for (i, f) in formants.iter().take(self.count).enumerate() {
             self.formants[i] = Resonator::new(self.fs, f.freq, f.bw);
-            self.gains[i] = pow(10.0, f.db / 20.0);
         }
+        let mut peak: f64 = 0.0;
+        for i in 0..256 {
+            let hz = 60.0 * pow(8000.0 / 60.0, i as f64 / 255.0);
+            let theta = 2.0 * PI * hz / self.fs;
+            let g: f64 = self.formants[..self.count].iter().map(|r| r.response(theta)).product();
+            peak = peak.max(g);
+        }
+        self.scale = if peak.is_finite() && peak > 0.0 { 1.0 / peak } else { 1.0 };
     }
 
     /// One sample through the tract's resonances.
@@ -102,9 +118,9 @@ impl TractFilter {
     pub fn tick(&mut self, x: f64) -> f64 {
         let mut y = x;
         for i in 0..self.count {
-            y = self.formants[i].tick(y) * self.gains[i];
+            y = self.formants[i].tick(y);
         }
-        y
+        y * self.scale
     }
 }
 
@@ -135,6 +151,26 @@ mod tests {
         assert!((at - 1.0).abs() < 0.02, "gain at the centre {at}");
         let mut r = Resonator::new(fs, 1000.0, 80.0);
         assert!(gain_at(&mut r, fs, 2000.0) < 0.1, "an octave up is well down");
+    }
+
+    #[test]
+    fn a_tract_cascade_passes_sound_at_its_loudest_point() {
+        let mut t = TractFilter::new(48000.0);
+        t.set_formants(&tract_formants(BODY_MALE, &NEUTRAL));
+        // a sawtooth through the tract is audible, not 1e-10 of itself
+        let n = 48000usize;
+        let mut peak = 0.0f64;
+        let mut energy = 0.0f64;
+        for i in 0..n {
+            let x = 2.0 * ((i as f64 * 110.0 / 48000.0) % 1.0) - 1.0;
+            let y = t.tick(x);
+            if i > n / 2 {
+                peak = peak.max(y.abs());
+                energy += y * y;
+            }
+        }
+        assert!(peak > 0.05, "the tract's output peaks at {peak:.2e}");
+        assert!(energy.is_finite());
     }
 
     #[test]
