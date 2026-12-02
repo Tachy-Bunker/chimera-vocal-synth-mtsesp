@@ -198,3 +198,32 @@ fn other_modes_use_the_first_voice_alone() {
     assert_eq!(c.voice(0).pitch_key(), Some((60, Some(0))));
     assert_eq!(c.voice(1).pitch_key(), None, "the other voices stay silent in Play");
 }
+
+#[test]
+fn a_channels_place_is_published_for_the_editor() {
+    let shared = Shared::default();
+    let mut c = choir(&shared);
+    let n = lyric_count(&c);
+    let pos = [(1, at(2, n))];
+    run(&mut c, &shared, canon(2, &pos), &[(0, Ev::On(60, 0))], ms(50.0) as usize);
+    use std::sync::atomic::Ordering::Relaxed;
+    assert_eq!(shared.channel_positions[1].load(Relaxed), 3, "channel 2 is in use at syllable 2 (shown as 3)");
+    assert_eq!(shared.channel_positions[0].load(Relaxed), 2, "channel 1 played one note: its next is syllable 1 (shown as 2)");
+    assert_eq!(shared.channel_positions[5].load(Relaxed), 0, "a channel never used is not shown");
+}
+
+#[test]
+fn a_silent_voice_sleeps_and_a_note_wakes_it() {
+    let shared = Shared::default();
+    let mut c = choir(&shared);
+    // one note, then silence long enough for the release to finish: the voice sleeps
+    run(&mut c, &shared, canon(4, &[]), &[(0, Ev::On(60, 0)), (ms(100.0), Ev::Off(60, 0))], ms(2000.0) as usize);
+    for v in 0..4 {
+        assert!(c.asleep(v), "voice {v} is silent and sleeps");
+    }
+    // a note wakes the voice it lands on, and the sound comes back
+    let out = run(&mut c, &shared, canon(4, &[]), &[(0, Ev::On(64, 0))], ms(200.0) as usize);
+    assert!(!c.asleep(0), "the note woke voice 0");
+    assert!(out.iter().any(|x| x.abs() > 1e-3), "and the voice sounds again");
+}
+

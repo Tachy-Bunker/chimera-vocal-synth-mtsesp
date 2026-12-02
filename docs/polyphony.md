@@ -71,3 +71,14 @@
 - 2026-12-02: choir, positions, per-voice shared slots, tests and UI label in. The plugin's test suite
   passes (5 + 7 + 56 + 1 + 5 + 6); the MTS tests skip when a master runs, since they assume none.
   The poly path isn't checked in a host yet.
+- 2026-12-02 (later): channel positions published to the editor (`Shared::channel_positions`, poll
+  header grows by 16). The editor shows a coloured dot per channel above its syllable (a reserved row,
+  so wrapped lines don't overlap), a legend, and a Voices knob beside the body pad (plugin only). The
+  "next" playhead is hidden with more than one voice: it was voice 0's alone.
+- Idle voices sleep: a voice silent for 0.5 s with no note held isn't rendered until a note starts on it.
+- Cost (release, this machine, one core = 100%): 1 voice sounding 39%; 4 sounding 146%; 8 sounding 266%;
+  8 in use with 1 sounding 53%. The engine's bench: one voice at 2x oversampling 45%, at 1x 19%.
+- Layout lint (play, 1366x768): 5 readout shifts on encoder pages. The committed UI shows the same 5,
+  so they predate these changes in this environment.
+- Tests: plugin 82 passed, 0 failed.
+

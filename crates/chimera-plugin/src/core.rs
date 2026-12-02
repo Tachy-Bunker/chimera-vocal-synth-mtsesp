@@ -28,6 +28,8 @@ use crate::speech::{SpeechSettings, SpokenLine, plan_lines};
 pub const MIN_SAMPLE_RATE: f64 = 32000.0;
 /// Voices: one [`Core`] each. The host's `Voices` parameter picks how many sing (see docs/polyphony.md).
 pub const MAX_VOICES: usize = 8;
+/// MIDI channels, and so the lyric position parameters.
+pub const CHANNELS: usize = 16;
 pub const DEFAULT_LYRICS: &str = "Hello there, I am a voice made of air.";
 /// Notes from the on-screen keys waiting for the audio thread.
 const MAX_UI_NOTES: usize = 256;
@@ -356,6 +358,9 @@ pub struct Shared {
     /// bumped when a state restore replaces everything
     pub revision: AtomicU32,
     pub cursor: AtomicI32,
+    /// each channel's place in the lyrics for the editor: its next syllable + 1, or 0 when the channel
+    /// isn't in use (the voices, with more than one)
+    pub channel_positions: [AtomicI32; CHANNELS],
     /// syllable sounding now (−1: none)
     pub sung: AtomicI32,
     /// MIDI note sounding now (−1: none)

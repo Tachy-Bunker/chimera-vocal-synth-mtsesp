@@ -10,10 +10,15 @@
 use crate::core::{Core, Event, MAX_VOICES, Mode, Shared, Transport, VoiceParams};
 use crate::retune::{RetuneSettings, Retuner, Tuning};
 
-/// One position parameter per MIDI channel.
-pub const CHANNELS: usize = 16;
+pub use crate::core::CHANNELS;
 /// Note-ons on one channel this close (s) to the channel's chord's first note sing its syllable.
 pub const CHORD_WINDOW: f64 = 0.030;
+/// A voice with no note held, silent for this long (s), is asleep: it isn't rendered until a note
+/// starts on it. Its state is kept, and it's silent, so nothing is heard; the wait is long enough
+/// that its scheduled gestures (a coda, a breath-out) have finished.
+pub const SLEEP_AFTER: f64 = 0.5;
+/// Below this peak (a sample of full scale is 1), a step is silent.
+const SILENT: f32 = 1e-5;
 /// Audio is rendered and retuned in steps this long, so a retune reaches a voice within one of them.
 /// The sound doesn't depend on the step: see `output_does_not_depend_on_the_hosts_block_size`.
 const STEP: usize = 64;
@@ -61,6 +66,11 @@ pub struct Choir {
     positions: [usize; CHANNELS],
     /// each channel's current chord: when it started (clock), and its syllable
     chord: [Option<(u64, usize)>; CHANNELS],
+    /// the channels that have played or been moved: they show in the editor
+    used: [bool; CHANNELS],
+    /// each voice's samples of silence in a row, and whether it is asleep
+    quiet: [usize; MAX_VOICES],
+    asleep: [bool; MAX_VOICES],
     /// the syllable count the positions were last computed for
     lyrics: usize,
     was_playing: bool,
@@ -85,6 +95,9 @@ impl Choir {
             values: [0.0; CHANNELS],
             positions: [0; CHANNELS],
             chord: [None; CHANNELS],
+            used: [false; CHANNELS],
+            quiet: [0; MAX_VOICES],
+            asleep: [false; MAX_VOICES],
             lyrics: 0,
             was_playing: false,
             scratch: (0..MAX_VOICES).map(|_| vec![0.0; STEP]).collect(),
@@ -94,6 +107,11 @@ impl Choir {
     /// Voice `i`, for the editor and the tests.
     pub fn voice(&self, i: usize) -> &Core {
         &self.cores[i]
+    }
+
+    /// Whether voice `i` is asleep (not rendered until a note starts on it).
+    pub fn asleep(&self, i: usize) -> bool {
+        self.asleep[i]
     }
 
     /// Start of a block: every voice takes what the editor sent and the host's settings; then the
@@ -137,6 +155,9 @@ impl Choir {
         if poly {
             // a move sets where the channel's next note starts; a note already sounding keeps its syllable
             for ch in 0..CHANNELS {
+                if moved[ch] {
+                    self.used[ch] = true;
+                }
                 if moved[ch] || relen || restart || switched {
                     self.positions[ch] = syllable_at(self.values[ch], n);
                 }
@@ -186,6 +207,7 @@ impl Choir {
             return;
         }
         let ch = channel & 15;
+        self.used[ch as usize] = true;
         // the same key on the same channel lets go before it sounds again
         if let Some(v) = self.holder(ch, midi) {
             self.release(v);
@@ -204,6 +226,8 @@ impl Choir {
         self.cores[voice].set_position(syllable);
         self.cores[voice].event(Event::NoteOn { midi, velocity, channel });
         self.held[voice] = Some(Held { channel: ch, midi, since: self.clock });
+        self.asleep[voice] = false;
+        self.quiet[voice] = 0;
     }
 
     /// A host note-off that the retuner let through.
@@ -240,13 +264,26 @@ impl Choir {
             }
             return;
         }
+        let sleep_after = (SLEEP_AFTER * self.fs) as usize;
         for part in out.chunks_mut(STEP) {
             let len = part.len();
             part.fill(0.0);
             for v in 0..self.voices {
+                if self.asleep[v] {
+                    continue;
+                }
                 retune.update(&mut self.cores[v], v, s);
                 let buf = &mut self.scratch[v][..len];
                 self.cores[v].render(buf);
+                let peak = buf.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+                if self.held[v].is_none() && peak < SILENT {
+                    self.quiet[v] += len;
+                    if self.quiet[v] >= sleep_after {
+                        self.asleep[v] = true;
+                    }
+                } else {
+                    self.quiet[v] = 0;
+                }
                 for (o, x) in part.iter_mut().zip(buf.iter()) {
                     *o += *x;
                 }
@@ -255,8 +292,13 @@ impl Choir {
         }
     }
 
-    /// End of a block: the first voice reports for the instrument.
+    /// End of a block: the channels' positions for the editor, and the first voice reports for the
+    /// instrument.
     pub fn end_block(&mut self, samples: usize, shared: &Shared) {
+        for ch in 0..CHANNELS {
+            let shown = if self.poly && self.used[ch] { self.positions[ch] as i32 + 1 } else { 0 };
+            shared.channel_positions[ch].store(shown, std::sync::atomic::Ordering::Relaxed);
+        }
         self.cores[0].end_block(samples, shared);
     }
 
