@@ -79,7 +79,7 @@ impl Engine {
 
     /// The FX's voice profile: at the device rate (no oversampling) from 44.1 kHz up, and without the
     /// nasal tract. Below that the instrument's oversampling is kept (the airway needs it there).
-    pub const FX_TUNING: AirwayTuning = AirwayTuning { length: 1.0, nasal: false };
+    pub const FX_TUNING: AirwayTuning = AirwayTuning { length: 1.0, nasal: true };
 
     pub fn fx_oversample(fs: f64) -> usize {
         if fs >= 44000.0 { 1 } else { oversample_for(fs) }
