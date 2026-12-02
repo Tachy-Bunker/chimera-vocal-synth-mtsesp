@@ -240,16 +240,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chimera-fx"
-version = "0.2.1"
-dependencies = [
- "chimera",
- "clap-wrapper",
- "mts-esp",
- "nih_plug",
-]
-
-[[package]]
 name = "chimera-plugin"
 version = "0.2.1"
 dependencies = [

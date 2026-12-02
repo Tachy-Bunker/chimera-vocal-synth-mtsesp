@@ -460,7 +460,7 @@ impl Shared {
         let mut first = Some(voice);
         let mut frees = Vec::with_capacity(MAX_VOICES);
         for slot in 0..MAX_VOICES {
-            let copy = first.take().unwrap_or_else(|| Engine::prepare_voice(fs, body));
+            let copy = first.take().unwrap_or_else(|| Engine::prepare_voice_for(cfg!(feature = "fx"), fs, body));
             let mut p = self.lock(slot);
             let freed = (p.retired_voice.take(), p.voice.replace((copy, body)));
             self.dirty[slot].store(true, Ordering::Release);
@@ -691,7 +691,8 @@ impl Core {
     /// Build the instrument from a project's state. Allocates: not on the audio thread.
     pub fn new(sample_rate: f64, settings: &Settings, prepared: &Prepared, params: VoiceParams, shared: &Shared) -> Core {
         // a new male engine is the largest airway at this rate, so telemetry sized for it fits any
-        let mut engine = Engine::new(sample_rate);
+        // the FX's voice is its own profile (no oversampling, no nasal tract); see docs/fx.md
+        let mut engine = if cfg!(feature = "fx") { Engine::new_fx(sample_rate) } else { Engine::new(sample_rate) };
         let mut tele = VoiceTelemetry::default();
         let mut block = Vec::new();
         let info = engine.info();

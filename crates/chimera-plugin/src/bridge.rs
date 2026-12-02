@@ -383,7 +383,7 @@ impl Bridge {
                 }
                 let fs = shared.sample_rate();
                 if fs >= MIN_SAMPLE_RATE {
-                    shared.send_voice(Engine::prepare_voice(fs, body), body);
+                    shared.send_voice(Engine::prepare_voice_for(cfg!(feature = "fx"), fs, body), body);
                 }
                 // what a line says depends on the airway saying it
                 let speech = settings().speech.clone();

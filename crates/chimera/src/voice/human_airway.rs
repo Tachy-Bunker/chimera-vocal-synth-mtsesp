@@ -21,11 +21,14 @@ const TEETH_STROUHAL: f64 = 1.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AirwayTuning {
     pub length: f64,
+    /// the nasal tract (and the velum that opens to it). Off: the velum stays closed and the nasal tube
+    /// is two sections, so the network is smaller and nothing nasal sounds (the FX)
+    pub nasal: bool,
 }
 
 impl Default for AirwayTuning {
     fn default() -> Self {
-        AirwayTuning { length: 1.0 }
+        AirwayTuning { length: 1.0, nasal: true }
     }
 }
 /// Lower-airway resistance, male (cmH₂O per L/s): what air flowing out of the lungs loses below the
@@ -75,6 +78,8 @@ pub struct HumanAirway {
     pub lung_port_coef: f64,
     pub glottis_port: usize,
     pub velum_port: usize,
+    /// the velum opens to the nasal tract (AirwayTuning::nasal)
+    pub nasal_open: bool,
     pub rad_lips: usize,
     pub rad_nose: usize,
     pub n_ph: usize,
@@ -143,7 +148,7 @@ impl HumanAirway {
         let pharynx = net.add_tube(TubeSpec::new("pharynx", n_ph, 8.8 * k * ls, Area::Uniform(3.0 * k * k)).wall(Some(WALL_SOFT)).radiating(0.25).perimeter(1.25));
         let oral = net.add_tube(TubeSpec::new("oral", n_or, 8.3 * k * ls, Area::Uniform(3.0 * k * k)).wall(Some(WALL_SOFT)).radiating(0.25).perimeter(1.5));
         let na_len = 11.4 * k * ls;
-        let n_na = js_max(8.0, (na_len / js_max(dx_min, 0.5 * k)).floor()) as usize;
+        let n_na = if tuning.nasal { js_max(8.0, (na_len / js_max(dx_min, 0.5 * k)).floor()) as usize } else { 2 };
         let na_areas: Vec<f64> = (0..n_na)
             .map(|i| {
                 let u = (i as f64 + 0.5) / n_na as f64;
@@ -200,6 +205,7 @@ impl HumanAirway {
             lung_port_coef,
             glottis_port,
             velum_port,
+            nasal_open: tuning.nasal,
             rad_lips,
             rad_nose,
             n_ph,
@@ -342,7 +348,7 @@ impl HumanAirway {
         let or_sim = js_max(or_len, self.n_or as f64 * self.dx_stable);
         self.net.set_tube_targets(self.pharynx, &self.ph_areas, Some(ph_sim), Some(&self.ph_min));
         self.net.set_tube_targets(self.oral, &self.or_areas, Some(or_sim), Some(&self.or_min));
-        self.net.set_port_target(self.velum_port, f.velum_port);
+        self.net.set_port_target(self.velum_port, if self.nasal_open { f.velum_port } else { 0.0 });
         self.update_noise(&f);
         self.frame = Some(f);
         self.frame.as_ref().unwrap()

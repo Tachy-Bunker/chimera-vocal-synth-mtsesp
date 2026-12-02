@@ -16,6 +16,7 @@ use crate::creatures::types::CreatureDef;
 use crate::creatures::voice::{CreatureTelemetry, CreatureVoice};
 use crate::phonetics::beatbox::{BeatStep, MAX_SOUND_GESTURES};
 use crate::voice::human_voice::{HumanVoice, SourcePatch, VoiceTelemetry, oversample_for};
+use crate::voice::human_airway::AirwayTuning;
 
 /// Samples per sub-block: the browser's render quantum, kept for every host.
 pub const SUB_BLOCK: usize = 128;
@@ -47,6 +48,8 @@ pub struct VoiceInfo {
 pub struct Engine {
     pub sample_rate: f64,
     body: BodyMix,
+    /// the FX's voice profile
+    fx: bool,
     voice: HumanVoice,
     /// the performer's breath (the voice's own gate also follows the score)
     gate_level: f64,
@@ -60,13 +63,34 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(sample_rate: f64) -> Engine {
-        crate::init();
-        let body = BodyMix::MALE;
-        Engine { sample_rate, body, voice: Self::make_voice(sample_rate, body), gate_level: 0.0, pos: 0, scratch: Vec::with_capacity(MAX_SCHEDULE), beat: BeatPlayer::new(), creature: None }
+        Self::new_for(false, sample_rate)
     }
 
-    fn make_voice(fs: f64, body: BodyMix) -> HumanVoice {
-        let mut v = HumanVoice::new(fs, body.body(), oversample_for(fs));
+    /// The FX's engine (see [`Engine::FX_TUNING`]).
+    pub fn new_fx(sample_rate: f64) -> Engine {
+        Self::new_for(true, sample_rate)
+    }
+
+    fn new_for(fx: bool, sample_rate: f64) -> Engine {
+        crate::init();
+        let body = BodyMix::MALE;
+        Engine { sample_rate, body, fx, voice: Self::make_voice(fx, sample_rate, body), gate_level: 0.0, pos: 0, scratch: Vec::with_capacity(MAX_SCHEDULE), beat: BeatPlayer::new(), creature: None }
+    }
+
+    /// The FX's voice profile: at the device rate (no oversampling) from 44.1 kHz up, and without the
+    /// nasal tract. Below that the instrument's oversampling is kept (the airway needs it there).
+    pub const FX_TUNING: AirwayTuning = AirwayTuning { length: 1.0, nasal: false };
+
+    pub fn fx_oversample(fs: f64) -> usize {
+        if fs >= 44000.0 { 1 } else { oversample_for(fs) }
+    }
+
+    fn make_voice(fx: bool, fs: f64, body: BodyMix) -> HumanVoice {
+        let mut v = if fx {
+            HumanVoice::new_tuned(fs, body.body(), Self::fx_oversample(fs), Self::FX_TUNING)
+        } else {
+            HumanVoice::new(fs, body.body(), oversample_for(fs))
+        };
         v.set_source(&SourcePatch::f0(default_f0(body)));
         v
     }
@@ -87,7 +111,7 @@ impl Engine {
     /// new body's default), posture, breath. Allocates (a new airway network).
     pub fn set_body(&mut self, body: impl Into<BodyMix>) -> VoiceInfo {
         let body: BodyMix = body.into();
-        let mut next = Self::make_voice(self.sample_rate, BodyMix::new(body.female, body.child));
+        let mut next = Self::make_voice(self.fx, self.sample_rate, BodyMix::new(body.female, body.child));
         self.install_voice(&mut next, body)
     }
 
@@ -95,8 +119,13 @@ impl Engine {
     /// elsewhere. It has rendered a moment of silence, because a voice's first control step sizes
     /// some of its buffers.
     pub fn prepare_voice(sample_rate: f64, body: impl Into<BodyMix>) -> Box<HumanVoice> {
+        Self::prepare_voice_for(false, sample_rate, body)
+    }
+
+    /// As [`Engine::prepare_voice`], for the instrument (`fx` false) or the FX.
+    pub fn prepare_voice_for(fx: bool, sample_rate: f64, body: impl Into<BodyMix>) -> Box<HumanVoice> {
         let body: BodyMix = body.into();
-        let mut voice = Box::new(Self::make_voice(sample_rate, BodyMix::new(body.female, body.child)));
+        let mut voice = Box::new(Self::make_voice(fx, sample_rate, BodyMix::new(body.female, body.child)));
         voice.render(&mut [0.0; SUB_BLOCK]);
         voice
     }
