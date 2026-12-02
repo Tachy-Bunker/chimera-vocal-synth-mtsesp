@@ -36,6 +36,18 @@ at its pitch. Notes are retuned by MTS-ESP, through the shared `mts-esp` crate.
 - A saw at 110 Hz has harmonics only at multiples of 110 Hz; a test at 1 kHz measured nothing. Test
   at a harmonic (990 = 9 × 110).
 
+## Cost (the FX as built: the airway at 48 kHz, nasal tract on)
+
+- One sounding note: about 35% of a core (the same-session run; 47% for the instrument's voice, which
+  is at 96 kHz). The machine was busy during these runs, so the absolute numbers move; the ratio is
+  the thing to trust: about 1.4x.
+- The 15.8% quoted earlier was measured with the nasal tract off. The nasal tract is back (the user's
+  call: the no-nasal FX changed too much).
+- Tried and dropped: refreshing the geometry's reciprocals every 4 samples. 1.10x faster, and the
+  output differs by −19.5 dB from the exact one.
+- Remaining options are structural: removing the trachea (the input enters at the pharynx, about 18%
+  of the sections) is the one not yet asked for.
+
 ## Not done
 
 - A plugin host run (no DAW here); the CLAP is built (`target/plugin/chimera_fx.dll`) but not packaged.
