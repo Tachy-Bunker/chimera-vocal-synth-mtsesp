@@ -48,6 +48,10 @@ interface SingState {
   cursor: number;
   /** vibrato depth on held vowels (cents) */
   vibrato: number;
+  /** voices in use (the host's Voices): with more than one, a chord sings one syllable */
+  voices: number;
+  /** each MIDI channel's next syllable, or null when the channel isn't in use (polyphony) */
+  channelPositions: (number | null)[];
   /** the tune Sing sings the words to (a TUNES id) */
   tune: string;
   /** the tune's tempo, as a multiple of its own */
@@ -62,6 +66,7 @@ interface SingState {
   setLang: (lang: Lang) => void;
   setCursor: (i: number) => void;
   setVibrato: (cents: number) => void;
+  setVoices: (n: number) => void;
   setTune: (id: string) => void;
   setTempo: (x: number) => void;
   setKey: (semitones: number) => void;
@@ -101,6 +106,8 @@ export const useSing = create<SingState>((set, get) => ({
   syllables: lyricsToSyllables(atLoad.lyrics, atLoad.lang),
   cursor: 0,
   vibrato: 35,
+  voices: 1,
+  channelPositions: [],
   tune: atLoad.tune,
   tempo: atLoad.tempo,
   key: atLoad.key,
@@ -129,6 +136,10 @@ export const useSing = create<SingState>((set, get) => ({
     const index = Math.max(0, Math.min(i, Math.max(0, get().syllables.length - 1)));
     if (inPlugin) engine.pluginCursor(index);
     else set({ cursor: index });
+  },
+  setVoices: (n) => {
+    set({ voices: n });
+    if (inPlugin) setParam("voices", n);
   },
   setVibrato: (cents) => {
     set({ vibrato: cents });

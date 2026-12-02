@@ -20,8 +20,10 @@ import { SingRight, singInfo, singWords } from "./components/SingPanel.tsx";
 import type { Mode } from "./store.ts";
 import type { BodyName } from "../worklet/protocol.ts";
 import { BodyPad } from "./components/BodyPad.tsx";
+import { Encoder } from "./components/Encoder.tsx";
 import { ResizeGrip } from "./components/ResizeGrip.tsx";
 import { presetOf, PRESETS } from "./body.ts";
+import { useSing } from "./singing.ts";
 
 // three.js only loads when the 3D view is first shown
 const AnatomyView3D = lazy(() => import("./components/AnatomyView3D.tsx").then((m) => ({ default: m.AnatomyView3D })));
@@ -141,8 +143,29 @@ function BodyControl() {
           { value: "child", label: "Child" },
         ]}
       />
-      <BodyPad />
+      <div className="body-row">
+        <BodyPad />
+        {inPlugin && <VoicesKnob />}
+      </div>
     </div>
+  );
+}
+
+/** How many voices sing at once (the plugin's Voices). A knob beside the body pad. */
+function VoicesKnob() {
+  const voices = useSing((s) => s.voices);
+  const setVoices = useSing((s) => s.setVoices);
+  return (
+    <Encoder
+      slot={0}
+      label="Voices"
+      value={voices}
+      min={1}
+      max={8}
+      step={1}
+      onChange={(v) => setVoices(Math.round(v))}
+      format={(v) => ({ value: String(Math.round(v)), unit: Math.round(v) === 1 ? "voice" : "voices" })}
+    />
   );
 }
 

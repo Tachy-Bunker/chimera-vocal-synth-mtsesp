@@ -16,6 +16,7 @@ import { LangPick } from "./LangPick.tsx";
 import { EncoderPages } from "./Encoder.tsx";
 import { noteName } from "./VoiceControls.tsx";
 import type { InfoFn } from "./AnatomyView.tsx";
+import { channelColor } from "../channels.ts";
 
 /** epilarynx narrowing for the singer's ring (measured: +3 to +12 dB at 2.4–3.6 kHz, adult male) */
 const RING = 0.85;
@@ -47,6 +48,10 @@ function Lyrics() {
   const cursor = useSing((s) => s.cursor);
   const demo = useSing((s) => s.playing);
   const sungAt = useSing((s) => s.at);
+  const voices = useSing((s) => s.voices);
+  const channels = useSing((s) => s.channelPositions);
+  // with more than one voice each channel has its own place: the dots show them, not one playhead
+  const poly = voices > 1;
   const setLyrics = useSing((s) => s.setLyrics);
   const setCursor = useSing((s) => s.setCursor);
   const at = demo ? sungAt : -1;
@@ -66,14 +71,21 @@ function Lyrics() {
       <div className="syllables" role="group" aria-label="Syllables. Each note sings the marked one; choose another to start there.">
         {syllables.map((s, i) => (
           <span key={i} className={`syl-wrap${s.wordEnd ? " word-end" : ""}`}>
-            <button
-              className={`syl${!demo && i === cursor ? " next" : ""}${i === at ? " now" : ""}${i < done ? " sung" : ""}${s.melisma ? " held" : ""}`}
-              onClick={() => setCursor(i)}
-              aria-current={!demo && i === cursor ? "step" : undefined}
-              title={s.melisma ? "Held vowel: carries the previous syllable onto this note" : `Sing from “${s.text}”`}
-            >
-              {s.text}
-            </button>
+            <span className="syl-col">
+              {poly && (
+                <span className="syl-dots" aria-hidden="true">
+                  {channels.map((p, ch) => (p === i ? <span key={ch} className="chan-dot" style={{ background: channelColor(ch) }} title={`Channel ${ch + 1}`} /> : null))}
+                </span>
+              )}
+              <button
+                className={`syl${!demo && !poly && i === cursor ? " next" : ""}${i === at ? " now" : ""}${i < done ? " sung" : ""}${s.melisma ? " held" : ""}`}
+                onClick={() => setCursor(i)}
+                aria-current={!demo && !poly && i === cursor ? "step" : undefined}
+                title={s.melisma ? "Held vowel: carries the previous syllable onto this note" : `Sing from “${s.text}”`}
+              >
+                {s.text}
+              </button>
+            </span>
             {s.phraseEnd && (
               <span className="breath-mark" aria-label="breath">
                 ’
@@ -86,6 +98,18 @@ function Lyrics() {
           From the start
         </Chip>
       </div>
+      {poly && channels.some((p) => p !== null) && (
+        <div className="chan-legend" aria-label="Channels, each with its own place in the lyrics">
+          {channels.map((p, ch) =>
+            p === null ? null : (
+              <span key={ch} className="chan-key">
+                <span className="chan-dot" style={{ background: channelColor(ch) }} aria-hidden="true" />
+                Ch {ch + 1}
+              </span>
+            ),
+          )}
+        </div>
+      )}
     </div>
   );
 }

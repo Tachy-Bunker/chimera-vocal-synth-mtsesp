@@ -2915,3 +2915,49 @@ html.in-browser .resize-grip {
 .in-plugin .ipa-chart .ipa-empty {
   height: 18px;
 }
+
+/* polyphony: a channel's dot above its syllable, in a row that is always reserved so the dots never
+   cover the text, on any line of a wrapped lyric */
+.syl-col {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.syl-dots {
+  display: flex;
+  gap: 3px;
+  min-height: 8px;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.chan-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.chan-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 8px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--label);
+}
+
+.chan-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.body-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}

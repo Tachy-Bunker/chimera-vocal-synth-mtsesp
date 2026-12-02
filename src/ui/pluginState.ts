@@ -11,7 +11,7 @@ import { followSpoken, useSpeech } from "./speech.ts";
 import { useStore } from "./store.ts";
 
 /** Scalars at the head of a `/poll` response: POLL_HEADER in crates/chimera-plugin/src/bridge.rs. */
-const POLL_HEADER = 25;
+const POLL_HEADER = 41;
 /** Parameters are read every this many frames: about 20 times a second. */
 const PARAMS_EVERY = 3;
 /** The engine-load readout's window (ms). */
@@ -105,6 +105,7 @@ function followParams(p: Params): void {
   if (!gestureOpen("gain") && volume !== st.volume) patch.volume = volume;
   if (Object.keys(patch).length) useStore.setState(patch);
   if (!gestureOpen("vibrato") && p.vibrato !== useSing.getState().vibrato) useSing.setState({ vibrato: p.vibrato });
+  if (!gestureOpen("voices") && p.voices !== undefined && Math.round(p.voices) !== useSing.getState().voices) useSing.setState({ voices: Math.round(p.voices) });
 }
 
 let analysers: ReturnType<typeof engine.pluginAnalysers> | null = null;
@@ -119,6 +120,9 @@ async function poll(): Promise<void> {
   const buf = await r.arrayBuffer();
   const h = new Float64Array(buf, 0, POLL_HEADER);
   const [rev, syllables, cursor, sung, note, serial, busyNs, audioNs, , faulted, , female, child, spokenSerial, spokenLine, spokenGeneration, spokenT0, lines, speechCursor, beatStep, beatRunning, beatFollowing, hostBpm, samples, n] = h;
+  // each channel's next syllable + 1, or 0 when it isn't in use (see POLL_HEADER in bridge.rs)
+  const channelPositions = Array.from(h.subarray(25, 41), (v) => (v > 0 ? v - 1 : null));
+  if (channelPositions.some((v, i) => v !== useSing.getState().channelPositions[i])) useSing.setState({ channelPositions });
   if (n > 0) {
     const { t, nPh, nOr } = decodeTelemetry(new Float64Array(buf, 8 * POLL_HEADER, n), new Uint8Array(buf, 8 * (POLL_HEADER + n), TELE_LABELS));
     // a new voice's clock starts from zero: what's on the roll belongs to the old timeline
