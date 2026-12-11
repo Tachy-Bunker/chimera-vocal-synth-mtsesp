@@ -5,7 +5,7 @@ name: plugin
 
 on:
   push:
-    branches: [main, "t3/**"]
+    branches: [main, "t3/**", "feat/mts-esp"]
     # a release: CI builds and tests it on each system, then publishes it (GitHub doesn't apply
     # `paths` to tags)
     tags: ["plugin-v*"]
