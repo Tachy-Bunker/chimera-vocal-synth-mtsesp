@@ -56,7 +56,9 @@ function TopBar() {
     <header className="topbar">
       <div className="brand">
         <span className="wordmark">Chimera</span>
-        <span className="port-credit">MTS-ESP port by Tachy Bunker</span>
+        <a className="port-credit" href="https://exomusica.com/resource/2" target="_blank" rel="noreferrer">
+          MTS-ESP port by Tachy Bunker
+        </a>
         <span className="tagline">A voice grown from a simulated airway</span>
       </div>
       <Segmented<Mode>

@@ -58,6 +58,9 @@
 - [x] UI: "MTS-ESP port by Tachy Bunker", `--label-quiet` (a colour, not opacity), 11 px, beside the
       wordmark (`src/ui/App.tsx`, `styles.css`). `bun tools/layout-lint.ts --mode play` passes; the
       duet page of the lint needs gitignored show files and times out on this clone.
+- [x] The credit is a link to https://exomusica.com/resource/2. In the plugin's webview a link that
+      opens a window goes to the system browser (`editor/mod.rs`, `open_link`), and only that address
+      is allowed; the webview itself would otherwise show nothing, or a window of its own.
 - [x] `cargo test --workspace`: 451 passed, 0 failed (goldens unchanged).
 - [x] `ui_harness` builds; `plugin-e2e` passes all 126 checks; `windows/build.sh` rebuilt from scratch
       (the bundle in `target/bundled` is from 2026-12-02 01:55; the earlier one was stale).

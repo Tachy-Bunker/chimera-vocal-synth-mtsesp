@@ -10,6 +10,7 @@
 
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::process::Command;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use nih_plug::prelude::*;
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::http::{Request, Response};
-use wry::{Rect, WebContext, WebView, WebViewBuilder};
+use wry::{NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder};
 
 use crate::bridge::{Bridge, EditAction, GripAction, GuiHost, ParamHost, WINDOW_DEFAULT, WINDOW_MAX, WINDOW_MIN};
 use crate::core::Shared;
@@ -173,6 +174,34 @@ impl ParamHost for WindowHost {
     }
 }
 
+/// The only addresses a link on the page may open in the user's browser.
+const LINKS: &[&str] = &["https://exomusica.com/resource/2"];
+
+/// A link the page opens in a new window (`target="_blank"`). One of [`LINKS`] goes to the user's web
+/// browser; anything else is dropped. The webview never opens a window of its own: WebView2 and
+/// WKWebView would otherwise show one, or nothing.
+fn open_link(url: &str) -> NewWindowResponse {
+    if LINKS.contains(&url) {
+        let opened = if cfg!(target_os = "macos") {
+            Command::new("open").arg(url).spawn()
+        } else {
+            Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn()
+        };
+        match opened {
+            // waited for on a thread of its own, so the host's GUI thread doesn't wait for the browser
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+            }
+            Err(err) => {
+                nih_error!("CHIMERA: could not open {url}: {err}");
+            }
+        }
+    }
+    NewWindowResponse::Deny
+}
+
 /// The webview, in the host's view. None if it couldn't be made: the host gets an empty window rather
 /// than going down with a panic.
 fn build(view: platform::View, size: (u32, u32), bridge: &Arc<Bridge>, context: Option<&mut WebContext>) -> Option<WebView> {
@@ -196,6 +225,8 @@ fn build(view: platform::View, size: (u32, u32), bridge: &Arc<Bridge>, context: 
             .with_ipc_handler(ipc)
             // a link must not replace the plugin's own page
             .with_navigation_handler(|url| url.starts_with("chimera://") || url.starts_with("http://chimera.localhost/"))
+            // a link that opens a window goes to the user's browser (see `open_link`)
+            .with_new_window_req_handler(|url, _features| open_link(&url))
             // macOS: the first click on a window the host hasn't focused still works the control under it
             .with_accept_first_mouse(true)
             .with_devtools(true)

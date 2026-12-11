@@ -1067,13 +1067,22 @@ body {
   color: var(--text-dim);
 }
 
-/* a credit beside the wordmark: a dim ink (a colour, not opacity), at the lint's 11 px floor */
+/* a credit beside the wordmark: a dim ink (a colour, not opacity), at the lint's 11 px floor. It's a
+   link to the port's page, so it's underlined and brightens on hover */
 .port-credit {
   color: var(--label-quiet);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.08em;
   white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: color 120ms;
+}
+
+.port-credit:hover {
+  color: var(--text);
 }
 
 .segmented {
