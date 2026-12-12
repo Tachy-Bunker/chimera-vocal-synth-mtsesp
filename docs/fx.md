@@ -50,7 +50,9 @@ at its pitch. Notes are retuned by MTS-ESP, through the shared `mts-esp` crate.
 
 ## Not done
 
-- A plugin host run (no DAW here); the CLAP is built (`target/plugin/chimera_fx.dll`) but not packaged.
-- VST3/AU wrappers (chimera-plugin uses clap-wrapper for them; the same approach applies).
+- A plugin host run (no DAW here). The FX is in the release archives (`CHIMERA-FX.clap` and
+  `CHIMERA-FX.vst3`, macOS and Linux; `macos/build.sh`, `linux/build.sh`), and CI validates both.
+- The FX's AU: a `CHIMERA-FX.component` needs its own AudioComponents entry in its plist (a different
+  subtype and an effect type, not `aumu`), and `auval` on macOS to check it. Not built yet.
 - Live MTS-ESP retune of the FX in a host: the code calls `retuning_as_ratio` per block, checked by
   reading only.

@@ -14,9 +14,11 @@ for t in ./*.tar.gz; do [ -e "$t" ] && tar xzf "$t"; done
 validator=$(find . -type f -name clap-validator -perm -u+x | head -1)
 # excluded: failures nih-plug's own examples share (state reload with this validator version), and
 # sample rates below 32 kHz, where the plugin is silent on purpose (the airway goes unstable)
-"$validator" validate --only-failed \
-  -x 'state-reproducibility-.*' -x state-invalid-random -x process-varying-sample-rates \
-  "$bundled/CHIMERA.clap"
+for plugin in CHIMERA.clap CHIMERA-FX.clap; do
+  "$validator" validate --only-failed \
+    -x 'state-reproducibility-.*' -x state-invalid-random -x process-varying-sample-rates \
+    "$bundled/$plugin"
+done
 echo "::endgroup::"
 
 echo "::group::auval"
@@ -33,7 +35,9 @@ echo "::group::pluginval (VST3)"
 gh release download -R Tracktion/pluginval -p 'pluginval_macOS.zip'
 unzip -q pluginval_macOS.zip
 # --skip-gui-tests: host-test/run.sh below opens the editor in a real host
-./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --skip-gui-tests --validate "$bundled/CHIMERA.vst3"
+for plugin in CHIMERA.vst3 CHIMERA-FX.vst3; do
+  ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --skip-gui-tests --validate "$bundled/$plugin"
+done
 echo "::endgroup::"
 
 echo "::group::REAPER"

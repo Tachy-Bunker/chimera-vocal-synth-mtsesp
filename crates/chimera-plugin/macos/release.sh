@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The macOS part of a release, from build.sh's bundles (signed and notarised by then, on CI), in
-# out/release: CHIMERA-macos.zip, a CHIMERA folder with the three bundles and a how-to, then
+# out/release: CHIMERA-macos.zip, a CHIMERA folder with the three bundles, the FX's two and a how-to, then
 # ../release.ts's SHA256SUMS and manifest.json for it (CI's publish job makes the release's own, with
 # Linux's archive too).
 #
@@ -24,19 +24,23 @@ done
 
 out=out/release
 rm -rf "$out" && mkdir -p "$out/CHIMERA"
-for b in clap vst3 component; do
-  ditto "target/bundled/CHIMERA.$b" "$out/CHIMERA/CHIMERA.$b"
+for b in CHIMERA.clap CHIMERA.vst3 CHIMERA.component CHIMERA-FX.clap CHIMERA-FX.vst3; do
+  ditto "target/bundled/$b" "$out/CHIMERA/$b"
 done
 cat > "$out/CHIMERA/How to install.txt" <<EOF
-CHIMERA $version, a voice instrument: CLAP, VST3 and AU for macOS 11 or later.
+CHIMERA $version, a voice instrument: CLAP, VST3 and AU for macOS 11 or later. CHIMERA FX, its vocal
+tract as an effect: CLAP and VST3.
 
 Copy each plugin into its folder (in Finder: Go > Go to Folder, and paste the path):
 
   CHIMERA.clap       ~/Library/Audio/Plug-Ins/CLAP
   CHIMERA.vst3       ~/Library/Audio/Plug-Ins/VST3
   CHIMERA.component  ~/Library/Audio/Plug-Ins/Components
+  CHIMERA-FX.clap    ~/Library/Audio/Plug-Ins/CLAP
+  CHIMERA-FX.vst3    ~/Library/Audio/Plug-Ins/VST3
 
-Then rescan plugins in your DAW and put CHIMERA on an instrument track.
+Then rescan plugins in your DAW and put CHIMERA on an instrument track. CHIMERA FX goes on an audio
+track: it sings the audio through the vocal tract, and MIDI notes set its resonance.
 
 Or in Terminal, without this download:  curl -fsSL https://chimera.audio/install.sh | sh
 
@@ -51,8 +55,8 @@ ls -l "$out"
 if [ -n "$tag" ]; then
   # sign.sh does nothing without its secrets (a fork's pull request), and an ad hoc signature passes
   # codesign --verify: a release has to show the Developer ID and Apple's stapled ticket itself
-  for b in clap vst3 component; do
-    bundle="target/bundled/CHIMERA.$b"
+  for b in CHIMERA.clap CHIMERA.vst3 CHIMERA.component CHIMERA-FX.clap CHIMERA-FX.vst3; do
+    bundle="target/bundled/$b"
     signature=$(codesign -dvv "$bundle" 2>&1) || true
     grep -q '^Authority=Developer ID Application:' <<< "$signature" ||
       { echo "$bundle isn't signed with a Developer ID: not releasing" >&2; exit 1; }

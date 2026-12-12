@@ -49,7 +49,7 @@ notarize)
     echo "not signed with a Developer ID, or no NOTARY_KEY_P8: not notarised"
     exit 0
   fi
-  bundles=(target/bundled/CHIMERA.clap target/bundled/CHIMERA.vst3 target/bundled/CHIMERA.component)
+  bundles=(target/bundled/CHIMERA.clap target/bundled/CHIMERA.vst3 target/bundled/CHIMERA.component target/bundled/CHIMERA-FX.clap target/bundled/CHIMERA-FX.vst3)
   key="$tmp/notary.p8"
   trap 'rm -f "$key"' EXIT
   printf '%s\n' "$NOTARY_KEY_P8" > "$key"

@@ -28,10 +28,12 @@ echo "::group::glibc"
 # build can't need a newer one by accident. (C++ built against glibc 2.38's headers calls its
 # __isoc23_ functions, which Ubuntu 22.04 and Debian 12 don't have.) Weak symbols are optional.
 glibc=2.35
-newest=$(objdump -T target/plugin/libchimera_plugin.so | grep -v '^[0-9a-f]* *w ' | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -uV | tail -1)
-echo "needs glibc $newest"
-[ "$(printf '%s\n' "$newest" "$glibc" | sort -V | tail -1)" = "$glibc" ] ||
-  { echo "the build needs glibc $newest, newer than the $glibc it promises" >&2; exit 1; }
+for so in target/libchimera_plugin.instrument.so target/libchimera_plugin.fx.so; do
+  newest=$(objdump -T "$so" | grep -v '^[0-9a-f]* *w ' | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -uV | tail -1)
+  echo "$so needs glibc $newest"
+  [ "$(printf '%s\n' "$newest" "$glibc" | sort -V | tail -1)" = "$glibc" ] ||
+    { echo "the build needs glibc $newest, newer than the $glibc it promises" >&2; exit 1; }
+done
 echo "::endgroup::"
 
 echo "::group::the release archive and the installer"
@@ -44,9 +46,11 @@ gh release download -R free-audio/clap-validator -p '*ubuntu-22.04.zip' -D "$too
 validator=$(find "$tools/clap-validator" -type f -name clap-validator | head -1)
 chmod +x "$validator"
 # the same exclusions as macos/validate.sh, for the same reasons
-"$validator" validate --only-failed \
-  -x 'state-reproducibility-.*' -x state-invalid-random -x process-varying-sample-rates \
-  "$PWD/target/bundled/CHIMERA.clap"
+for plugin in CHIMERA.clap CHIMERA-FX.clap; do
+  "$validator" validate --only-failed \
+    -x 'state-reproducibility-.*' -x state-invalid-random -x process-varying-sample-rates \
+    "$PWD/target/bundled/$plugin"
+done
 echo "::endgroup::"
 
 echo "::group::pluginval (VST3)"
@@ -54,7 +58,9 @@ gh release download -R Tracktion/pluginval -p 'pluginval_Linux.zip' -D "$tools/p
 (cd "$tools/pluginval" && unzip -q pluginval_Linux.zip)
 pluginval=$(find "$tools/pluginval" -type f -name pluginval | head -1)
 chmod +x "$pluginval"
-xvfb-run -a "$pluginval" --strictness-level 5 --skip-gui-tests --validate "$PWD/target/bundled/CHIMERA.vst3"
+for plugin in CHIMERA.vst3 CHIMERA-FX.vst3; do
+  xvfb-run -a "$pluginval" --strictness-level 5 --skip-gui-tests --validate "$PWD/target/bundled/$plugin"
+done
 echo "::endgroup::"
 
 echo "::group::REAPER"
