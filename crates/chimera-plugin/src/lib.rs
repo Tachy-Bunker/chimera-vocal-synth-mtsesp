@@ -453,7 +453,11 @@ impl ClapPlugin for Chimera {
     const CLAP_DESCRIPTION: Option<&'static str> = Some("CHIMERA's vocal tract as a filter: the input sung through it, the lyrics shaping it");
     const CLAP_MANUAL_URL: Option<&'static str> = Some(Self::URL);
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
+    #[cfg(not(feature = "fx"))]
     const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::Instrument, ClapFeature::Synthesizer, ClapFeature::Mono, ClapFeature::Stereo];
+    // an effect, not an instrument: hosts list it with the effects, and VST3 files it under Fx (Filter)
+    #[cfg(feature = "fx")]
+    const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::AudioEffect, ClapFeature::Filter, ClapFeature::Mono, ClapFeature::Stereo];
 }
 
 nih_export_clap!(Chimera);
