@@ -485,8 +485,8 @@ sign, notarise and test on each system as on any push. Only when both jobs pass 
 (`publish.sh`) make a GitHub release, from the archives the jobs uploaded:
 
 - `CHIMERA-macos.zip` (`macos/release.sh`, which on a tag also requires the Developer ID signature
-  and Apple's ticket on every bundle): a `CHIMERA` folder with the three bundles, the FX's CLAP and
-  VST3 (`CHIMERA-FX.*`, no AU yet) and `How to install.txt`.
+  and Apple's ticket on every bundle): a `CHIMERA` folder with the three bundles, the FX's three
+  (`CHIMERA-FX.*`, AU included) and `How to install.txt`.
 - `CHIMERA-linux.tar.gz` (`linux/build.sh --package`): a `CHIMERA` folder with the CLAP (one `.so`),
   the VST3 bundle, the FX's CLAP and VST3, the licences and `How to install.txt`.
 - `SHA256SUMS`.

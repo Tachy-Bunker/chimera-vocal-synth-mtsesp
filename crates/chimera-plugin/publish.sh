@@ -22,7 +22,7 @@ gh release create "$tag" "$out/CHIMERA-macos.zip" "$out/CHIMERA-linux.tar.gz" "$
 
 - **macOS 11 or later** (Apple silicon and Intel): CLAP, VST3 and AU, signed and notarised.
 - **Linux** (x86_64, glibc 2.35 or later): CLAP and VST3. The editor opens in your web browser.
-- **CHIMERA FX** (macOS and Linux, CLAP and VST3): the vocal tract as an effect, for audio tracks. It's in the same archives.
+- **CHIMERA FX** (CLAP and VST3 on macOS and Linux, AU on macOS): the vocal tract as an effect, for audio tracks. It's in the same archives. An AU effect gets no MIDI, so in an AU host it's the filter alone.
 
 Install in a terminal, on either:
 

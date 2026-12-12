@@ -52,7 +52,9 @@ at its pitch. Notes are retuned by MTS-ESP, through the shared `mts-esp` crate.
 
 - A plugin host run (no DAW here). The FX is in the release archives (`CHIMERA-FX.clap` and
   `CHIMERA-FX.vst3`, macOS and Linux; `macos/build.sh`, `linux/build.sh`), and CI validates both.
-- The FX's AU: a `CHIMERA-FX.component` needs its own AudioComponents entry in its plist (a different
-  subtype and an effect type, not `aumu`), and `auval` on macOS to check it. Not built yet.
+- The FX's AU (`CHIMERA-FX.component`, `aufx` `Chtr` `Chma`, `Info.fx.component.plist`): built in the
+  macOS release and checked by `auval` in CI. An AU effect gets no MIDI, and clap-wrapper 0.3.1 has no
+  music-effect type (`aumf`) that would take both audio and notes, so in an AU host the FX is the
+  filter alone: no note resonance.
 - Live MTS-ESP retune of the FX in a host: the code calls `retuning_as_ratio` per block, checked by
   reading only.

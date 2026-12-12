@@ -24,11 +24,13 @@ echo "::endgroup::"
 echo "::group::auval"
 # the registry takes a moment to notice a new component
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  auval -a | grep -q 'Voic Chma' && break
+  auval -a | grep -q 'Voic Chma' && auval -a | grep -q 'Chtr Chma' && break
   sleep 3
 done
 auval -a | grep 'Voic Chma' || { echo "the AU registry doesn't list CHIMERA"; exit 1; }
 auval -v aumu Voic Chma
+auval -a | grep 'Chtr Chma' || { echo "the AU registry doesn't list CHIMERA FX"; exit 1; }
+auval -v aufx Chtr Chma
 echo "::endgroup::"
 
 echo "::group::pluginval (VST3)"

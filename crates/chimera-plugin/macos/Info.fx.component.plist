@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleExecutable</key>
+  <string>CHIMERA</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.github.jamesondh.chimera.component</string>
+  <key>CFBundleName</key>
+  <string>CHIMERA</string>
+  <key>CFBundleDisplayName</key>
+  <string>CHIMERA</string>
+  <key>CFBundlePackageType</key>
+  <string>BNDL</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@VERSION@</string>
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>MacOSX</string>
+  </array>
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>NSHumanReadableCopyright</key>
+  <string>MIT licence. Source: https://github.com/jamesondh/chimera-vocal-synth</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <!-- An effect (aufx), not an instrument: the host's audio goes through the tract. AU effects get no
+       MIDI, so the FX's notes (its resonance) aren't heard in an AU host; the CLAP and VST3 get them. -->
+  <key>AudioComponents</key>
+  <array>
+    <dict>
+      <key>name</key>
+      <string>CHIMERA: Tract FX</string>
+      <key>description</key>
+      <string>The vocal tract as an effect: the input sung through it</string>
+      <key>factoryFunction</key>
+      <string>GetPluginFactoryAUV2</string>
+      <key>type</key>
+      <string>aufx</string>
+      <key>subtype</key>
+      <string>Chtr</string>
+      <key>manufacturer</key>
+      <string>Chma</string>
+      <key>version</key>
+      <integer>65536</integer>
+      <key>sandboxSafe</key>
+      <true/>
+    </dict>
+  </array>
+</dict>
+</plist>

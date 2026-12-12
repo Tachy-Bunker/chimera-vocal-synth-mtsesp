@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build CHIMERA.clap, CHIMERA.vst3 and CHIMERA.component on macOS, as universal binaries, into
-# target/bundled, and CHIMERA-FX.clap and CHIMERA-FX.vst3 beside them (the FX: --features fx, no AU
-# yet). The bundles of one variant hold the same dylib: it exports clap_entry, and clap-wrapper adds
-# the VST3 and AUv2 entry points. They're signed with $CHIMERA_SIGN_IDENTITY when it's set (CI, from
+# target/bundled, and CHIMERA-FX.clap, .vst3 and .component beside them (the FX: --features fx). The
+# bundles of one variant hold the same dylib: it exports clap_entry, and clap-wrapper adds the VST3 and
+# AUv2 entry points. The AU type comes from the plist (Info.fx.component.plist: aufx for the FX). They're signed with $CHIMERA_SIGN_IDENTITY when it's set (CI, from
 # sign.sh keychain), and ad hoc otherwise.
 #
 #   crates/chimera-plugin/macos/build.sh           build
@@ -66,6 +66,7 @@ bundle CHIMERA vst3 Info.vst3.plist target/libchimera_plugin.instrument.universa
 bundle CHIMERA component Info.component.plist target/libchimera_plugin.instrument.universal.dylib com.github.jamesondh.chimera.component
 bundle CHIMERA-FX clap Info.clap.plist target/libchimera_plugin.fx.universal.dylib com.github.jamesondh.chimera-fx.clap
 bundle CHIMERA-FX vst3 Info.vst3.plist target/libchimera_plugin.fx.universal.dylib com.github.jamesondh.chimera-fx.vst3
+bundle CHIMERA-FX component Info.fx.component.plist target/libchimera_plugin.fx.universal.dylib com.github.jamesondh.chimera-fx.component
 
 if [ "${1:-}" = "--install" ]; then
   base="$HOME/Library/Audio/Plug-Ins"
