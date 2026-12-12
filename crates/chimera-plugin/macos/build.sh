@@ -70,10 +70,13 @@ bundle CHIMERA-FX component Info.fx.component.plist target/libchimera_plugin.fx.
 
 if [ "${1:-}" = "--install" ]; then
   base="$HOME/Library/Audio/Plug-Ins"
-  for pair in clap:CLAP vst3:VST3 component:Components; do
-    mkdir -p "$base/${pair#*:}"
-    rm -rf "$base/${pair#*:}/CHIMERA.${pair%:*}"
-    cp -R "$out/CHIMERA.${pair%:*}" "$base/${pair#*:}/"
+  # the instrument and the FX, each into its format's folder (the FX's AU is what auval checks in CI)
+  for pair in CHIMERA.clap:CLAP CHIMERA.vst3:VST3 CHIMERA.component:Components CHIMERA-FX.clap:CLAP CHIMERA-FX.vst3:VST3 CHIMERA-FX.component:Components; do
+    name=${pair%:*}
+    folder=${pair#*:}
+    mkdir -p "$base/$folder"
+    rm -rf "$base/$folder/$name"
+    cp -R "$out/$name" "$base/$folder/"
   done
   # the AU registry caches what it has seen
   killall -9 AudioComponentRegistrar 2>/dev/null || true
